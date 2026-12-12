@@ -1,14 +1,15 @@
 import type * as THREE from 'three';
-import earthCardImg from '../assets/images/cards/earth.jpg';
-import jupiterCardImg from '../assets/images/cards/jupiter.jpg';
-import marsCardImg from '../assets/images/cards/mars.jpg';
-import mercuryCardImg from '../assets/images/cards/mercury.jpg';
-import moonCardImg from '../assets/images/cards/moon.jpg';
-import neptuneCardImg from '../assets/images/cards/neptune.jpg';
-import saturnCardImg from '../assets/images/cards/saturn.jpg';
-import sunCardImg from '../assets/images/cards/sun.jpg';
-import uranusCardImg from '../assets/images/cards/uranus.jpg';
-import venusCardImg from '../assets/images/cards/venus.jpg';
+
+const earthCardImg = '/images/cards/earth.jpg';
+const jupiterCardImg = '/images/cards/jupiter.jpg';
+const marsCardImg = '/images/cards/mars.jpg';
+const mercuryCardImg = '/images/cards/mercury.jpg';
+const moonCardImg = '/images/cards/moon.jpg';
+const neptuneCardImg = '/images/cards/neptune.jpg';
+const saturnCardImg = '/images/cards/saturn.jpg';
+const sunCardImg = '/images/cards/sun.jpg';
+const uranusCardImg = '/images/cards/uranus.jpg';
+const venusCardImg = '/images/cards/venus.jpg';
 
 export type CelestialBodyId =
   | 'sun'

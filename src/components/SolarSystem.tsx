@@ -22,6 +22,7 @@ import { EarthGlobe } from './EarthGlobe';
 import { GasGiant } from './GasGiant';
 import { InnerPlanet } from './InnerPlanet';
 import { OrbitTrack } from './OrbitTrack';
+import { TelemetryRefState } from './SpaceRobotCompanion';
 import { SunStar } from './SunStar';
 
 interface SolarSystemProps {
@@ -29,6 +30,7 @@ interface SolarSystemProps {
   orbitSpeed: number;
   activeBodyId: CelestialBodyId | null;
   hoverAnchorRef: MutableRefObject<HoverAnchorState>;
+  telemetryRef?: MutableRefObject<TelemetryRefState>;
   onBodyHoverChange: (bodyId: CelestialBodyId | null) => void;
   onCanvasDragStart: () => void;
 }
@@ -46,6 +48,7 @@ export function SolarSystem({
   orbitSpeed,
   activeBodyId,
   hoverAnchorRef,
+  telemetryRef,
   onBodyHoverChange,
   onCanvasDragStart,
 }: SolarSystemProps) {
@@ -131,6 +134,8 @@ export function SolarSystem({
 
     let bestHit: CelestialBodyId | null = null;
     let bestHitDepth = Infinity;
+    let nearestBodyId: CelestialBodyId | null = null;
+    let nearestBodyDist = Infinity;
     let activeAnchorUpdated = false;
 
     const checkHover =
@@ -142,12 +147,23 @@ export function SolarSystem({
     bodiesRef.current.forEach((entry) => {
       entry.object.getWorldPosition(_worldPos);
       const dist = camera.position.distanceTo(_worldPos);
+      if (dist < nearestBodyDist) {
+        nearestBodyDist = dist;
+        nearestBodyId = entry.id;
+      }
+
       _ndcPos.copy(_worldPos).project(camera);
 
       const inFront = _ndcPos.z > -1 && _ndcPos.z < 1;
       const screenX = rect.left + (_ndcPos.x * 0.5 + 0.5) * rect.width;
       const screenY = rect.top + (-_ndcPos.y * 0.5 + 0.5) * rect.height;
       const screenRadius = dist > 0.001 ? (entry.radius / dist) * projScale : 0;
+
+      if (entry.id === 'earth' && telemetryRef) {
+        telemetryRef.current.earthScreenX = screenX;
+        telemetryRef.current.earthScreenY = screenY;
+        telemetryRef.current.earthVisible = inFront;
+      }
 
       if (entry.id === currentActiveId) {
         hoverAnchorRef.current.screenX = screenX;
@@ -175,6 +191,11 @@ export function SolarSystem({
         }
       }
     });
+
+    if (telemetryRef) {
+      telemetryRef.current.cameraDistance = camera.position.length();
+      telemetryRef.current.nearestBodyId = nearestBodyId;
+    }
 
     if (currentActiveId && !activeAnchorUpdated) {
       hoverAnchorRef.current.visible = false;

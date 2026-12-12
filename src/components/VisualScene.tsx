@@ -16,14 +16,18 @@ import { getThemeConfig } from '../config/themes';
 import { SceneSettings, ThemeId } from '../types/scene';
 import { SolarSystem } from './SolarSystem';
 import { GalaxyParticles } from './GalaxyParticles';
+import { TelemetryRefState } from './SpaceRobotCompanion';
 
 interface VisualSceneProps {
   settings: SceneSettings;
   isSoftwareGl: boolean;
   activeBodyId: CelestialBodyId | null;
   hoverAnchorRef: MutableRefObject<HoverAnchorState>;
+  telemetryRef: MutableRefObject<TelemetryRefState>;
   onBodyHoverChange: (bodyId: CelestialBodyId | null) => void;
   onCanvasDragStart: () => void;
+  onCameraZoomChange: (distance: number) => void;
+  onCameraRecenter: () => void;
 }
 
 const _keyColor = new THREE.Color();
@@ -241,10 +245,19 @@ function ResponsiveCamera() {
  * OrbitControls configured with native 3D cursor-focused scroll zoom (zoomToCursor),
  * smooth panning, bounded solar-system target freedom, and double-click smooth re-centering.
  */
-function SolarOrbitControls({ isSoftwareGl }: { isSoftwareGl: boolean }) {
-  const { gl, invalidate } = useThree();
+function SolarOrbitControls({
+  isSoftwareGl,
+  onCameraZoomChange,
+  onCameraRecenter,
+}: {
+  isSoftwareGl: boolean;
+  onCameraZoomChange: (distance: number) => void;
+  onCameraRecenter: () => void;
+}) {
+  const { camera, gl, invalidate } = useThree();
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const recenteringRef = useRef(false);
+  const lastReportedDistRef = useRef<number | null>(null);
 
   useEffect(() => {
     const controls = controlsRef.current;
@@ -252,30 +265,40 @@ function SolarOrbitControls({ isSoftwareGl }: { isSoftwareGl: boolean }) {
 
     controls.zoomToCursor = true;
     controls.screenSpacePanning = true;
+    lastReportedDistRef.current = camera.position.distanceTo(controls.target);
 
     const cancelRecenter = () => {
       recenteringRef.current = false;
     };
-    const clampTargetRadius = () => {
+    const onControlsChange = () => {
       if (controls.target.lengthSq() > 145 * 145) {
         controls.target.setLength(145);
+      }
+      const dist = camera.position.distanceTo(controls.target);
+      if (
+        lastReportedDistRef.current !== null &&
+        Math.abs(dist - lastReportedDistRef.current) >= 34
+      ) {
+        lastReportedDistRef.current = dist;
+        onCameraZoomChange(dist);
       }
     };
     const onDoubleClick = () => {
       recenteringRef.current = true;
+      onCameraRecenter();
       invalidate();
     };
 
     controls.addEventListener('start', cancelRecenter);
-    controls.addEventListener('change', clampTargetRadius);
+    controls.addEventListener('change', onControlsChange);
     gl.domElement.addEventListener('dblclick', onDoubleClick);
 
     return () => {
       controls.removeEventListener('start', cancelRecenter);
-      controls.removeEventListener('change', clampTargetRadius);
+      controls.removeEventListener('change', onControlsChange);
       gl.domElement.removeEventListener('dblclick', onDoubleClick);
     };
-  }, [gl, invalidate]);
+  }, [camera, gl, invalidate, onCameraZoomChange, onCameraRecenter]);
 
   useFrame((_, rawDelta) => {
     const controls = controlsRef.current;
@@ -321,8 +344,11 @@ export function VisualScene({
   isSoftwareGl,
   activeBodyId,
   hoverAnchorRef,
+  telemetryRef,
   onBodyHoverChange,
   onCanvasDragStart,
+  onCameraZoomChange,
+  onCameraRecenter,
 }: VisualSceneProps) {
   const [contextLost, setContextLost] = useState(false);
 
@@ -381,6 +407,7 @@ export function VisualScene({
             orbitSpeed={settings.orbitSpeed}
             activeBodyId={activeBodyId}
             hoverAnchorRef={hoverAnchorRef}
+            telemetryRef={telemetryRef}
             onBodyHoverChange={onBodyHoverChange}
             onCanvasDragStart={onCanvasDragStart}
           />
@@ -390,7 +417,11 @@ export function VisualScene({
             particleCount={settings.particleCount}
           />
 
-          <SolarOrbitControls isSoftwareGl={isSoftwareGl} />
+          <SolarOrbitControls
+            isSoftwareGl={isSoftwareGl}
+            onCameraZoomChange={onCameraZoomChange}
+            onCameraRecenter={onCameraRecenter}
+          />
 
           {isSoftwareGl ? (
             <SoftwareGlPacer settings={settings} />

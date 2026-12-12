@@ -352,7 +352,7 @@ export function CelestialHoverCard({
       <div
         ref={positionerRef}
         className={`fixed top-0 left-0 will-change-transform ${
-          isPinned ? 'z-40' : 'z-30'
+          isPinned ? 'z-40' : 'z-[36]'
         }`}
         style={{
           width: `${BASE_CARD_WIDTH}px`,
