@@ -1,15 +1,19 @@
 import type * as THREE from 'three';
 
-const earthCardImg = '/images/cards/earth.jpg';
-const jupiterCardImg = '/images/cards/jupiter.jpg';
-const marsCardImg = '/images/cards/mars.jpg';
-const mercuryCardImg = '/images/cards/mercury.jpg';
-const moonCardImg = '/images/cards/moon.jpg';
-const neptuneCardImg = '/images/cards/neptune.jpg';
-const saturnCardImg = '/images/cards/saturn.jpg';
-const sunCardImg = '/images/cards/sun.jpg';
-const uranusCardImg = '/images/cards/uranus.jpg';
-const venusCardImg = '/images/cards/venus.jpg';
+const BASE_URL =
+  (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ??
+  '/';
+
+const earthCardImg = `${BASE_URL}images/cards/earth.jpg`;
+const jupiterCardImg = `${BASE_URL}images/cards/jupiter.jpg`;
+const marsCardImg = `${BASE_URL}images/cards/mars.jpg`;
+const mercuryCardImg = `${BASE_URL}images/cards/mercury.jpg`;
+const moonCardImg = `${BASE_URL}images/cards/moon.jpg`;
+const neptuneCardImg = `${BASE_URL}images/cards/neptune.jpg`;
+const saturnCardImg = `${BASE_URL}images/cards/saturn.jpg`;
+const sunCardImg = `${BASE_URL}images/cards/sun.jpg`;
+const uranusCardImg = `${BASE_URL}images/cards/uranus.jpg`;
+const venusCardImg = `${BASE_URL}images/cards/venus.jpg`;
 
 export type CelestialBodyId =
   | 'sun'

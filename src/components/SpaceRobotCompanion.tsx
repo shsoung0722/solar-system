@@ -512,14 +512,25 @@ export function SpaceRobotCompanion({
   const bodyMotionRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Flight & drag physics refs (zero React re-renders per 60fps frame)
-  const posRef = useRef({ x: 86, y: 148, initialized: false });
-  const velRef = useRef({ x: 0, y: 0 });
-  const roamTargetRef = useRef({ x: 110, y: 165 });
-  const anchorModeRef = useRef<'roam' | 'planet' | 'card' | 'panel'>('roam');
-  const panelFocusUntilRef = useRef(0);
+  // Zero-G curved Bezier flight & calm Lissajous drift refs (zero React re-renders per frame)
+  const posRef = useRef({ x: 76, y: 148, initialized: false });
+  const velRef = useRef({ x: 0, y: 0 }); // px/sec instantaneous velocity
+  const smoothedBankRef = useRef(0);
+  const roamTargetRef = useRef({ x: 84, y: 156 });
   const manualHoldUntilRef = useRef(0);
   const bubbleSideRef = useRef<'right' | 'left'>('right');
+  const arcSignRef = useRef(1);
+  const flightArcRef = useRef({
+    active: false,
+    startTime: 0,
+    duration: 2.2,
+    startX: 76,
+    startY: 148,
+    ctrlX: 76,
+    ctrlY: 148,
+    endX: 76,
+    endY: 148,
+  });
 
   const dragStateRef = useRef({
     active: false,
@@ -568,7 +579,7 @@ export function SpaceRobotCompanion({
       if (isSleepingRef.current) return;
       setIsBlinking(true);
       blinkTimeout = window.setTimeout(() => setIsBlinking(false), 150);
-    }, 3800);
+    }, 4100);
     return () => {
       window.clearInterval(interval);
       window.clearTimeout(blinkTimeout);
@@ -599,9 +610,14 @@ export function SpaceRobotCompanion({
     };
   }, [telemetryRef]);
 
+  // Selects a short, calm nearby drift target (never zipping wildly across the whole viewport)
   const pickNewRoamWaypoint = useCallback((preferEarth = false) => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
+
+    const curX = posRef.current.x;
+    const curY = posRef.current.y;
+    const maxZoneX = Math.max(160, Math.min(vw * 0.28, vw - 420));
 
     if (
       preferEarth &&
@@ -609,21 +625,27 @@ export function SpaceRobotCompanion({
       telemetryRef.current.earthScreenX > 40 &&
       telemetryRef.current.earthScreenX < vw - 40
     ) {
-      const ex = clamp(telemetryRef.current.earthScreenX - 96, 28, vw - 360);
-      const ey = clamp(telemetryRef.current.earthScreenY - 58, 86, vh - 150);
-      roamTargetRef.current = { x: ex, y: ey };
-      return;
+      // Drift only a modest step (~90-145px) gently toward Earth's direction rather than across the screen
+      const desiredX = clamp(telemetryRef.current.earthScreenX - 110, 28, vw - 390);
+      const desiredY = clamp(telemetryRef.current.earthScreenY - 54, 88, vh - 165);
+      const dx = desiredX - curX;
+      const dy = desiredY - curY;
+      const dist = Math.hypot(dx, dy);
+      const step = Math.min(dist, 140);
+      if (dist > 24) {
+        roamTargetRef.current = {
+          x: clamp(curX + (dx / dist) * step, 28, vw - 390),
+          y: clamp(curY + (dy / dist) * step, 88, vh - 165),
+        };
+        return;
+      }
     }
 
-    const waypoints = [
-      { x: clamp(vw * 0.09, 28, 180), y: clamp(vh * 0.24, 96, 240) },
-      { x: clamp(vw * 0.68, 220, vw - 340), y: clamp(vh * 0.14, 72, 180) },
-      { x: clamp(vw * 0.12, 28, 220), y: clamp(vh * 0.66, 180, vh - 165) },
-      { x: clamp(vw * 0.36, 120, vw - 380), y: clamp(vh * 0.16, 76, 190) },
-      { x: clamp(vw * 0.54, 180, vw - 360), y: clamp(vh * 0.72, 200, vh - 165) },
-    ];
-    const next = waypoints[Math.floor(Math.random() * waypoints.length)];
-    roamTargetRef.current = next;
+    const angle = Math.random() * Math.PI * 2;
+    const radius = 58 + Math.random() * 76; // Short, peaceful 58~134px zero-G drift
+    const nextX = clamp(curX + Math.cos(angle) * radius, 28, maxZoneX);
+    const nextY = clamp(curY + Math.sin(angle) * radius * 0.85, 92, vh - 175);
+    roamTargetRef.current = { x: nextX, y: nextY };
   }, [telemetryRef]);
 
   const triggerAiReaction = useCallback(
@@ -690,7 +712,7 @@ export function SpaceRobotCompanion({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Periodic free-roam waypoint shifts & gentle idle chatter (with subtle Earth signal nudge)
+  // Calm, infrequent zero-G drift & gentle idle chatter (with subtle Earth signal nudge)
   useEffect(() => {
     const roamInterval = window.setInterval(() => {
       if (
@@ -701,12 +723,11 @@ export function SpaceRobotCompanion({
       ) {
         return;
       }
-      if (!activeBodyIdRef.current && !pinnedBodyIdRef.current) {
-        anchorModeRef.current = 'roam';
+      if (!pinnedBodyIdRef.current) {
         const idleMs = performance.now() - lastActivityAtRef.current;
         pickNewRoamWaypoint(idleMs > IDLE_CHATTER_MS * 0.8);
       }
-    }, 8200);
+    }, 22000);
 
     const idleChatterInterval = window.setInterval(() => {
       if (isSleepingRef.current || isChatOpenRef.current) return;
@@ -718,10 +739,10 @@ export function SpaceRobotCompanion({
         pickNewRoamWaypoint(true);
         void triggerAiReaction(
           'idle_wander',
-          '조종사님이 조용히 우주 풍경을 감상하는 동안 삐뽀가 주변을 순찰하다가 세 번째 푸른 행성 쪽 전파를 감지함',
+          '조종사님이 조용히 우주 풍경을 감상하는 동안 삐뽀가 주변을 천천히 유영하다가 세 번째 푸른 행성 쪽 전파를 감지함',
         );
       }
-    }, 5000);
+    }, 5500);
 
     return () => {
       window.clearInterval(roamInterval);
@@ -729,19 +750,11 @@ export function SpaceRobotCompanion({
     };
   }, [pickNewRoamWaypoint, triggerAiReaction]);
 
-  // React to incoming real-time user interaction signals from App / VisualScene
+  // React to incoming real-time user interaction signals without zipping distractingly across screen
   useEffect(() => {
     if (!latestEvent || isSleeping) return;
 
     lastActivityAtRef.current = performance.now();
-
-    if (latestEvent.anchorHint === 'panel') {
-      anchorModeRef.current = 'panel';
-      panelFocusUntilRef.current = performance.now() + 4500;
-    } else if (latestEvent.anchorHint === 'roam') {
-      anchorModeRef.current = 'roam';
-      pickNewRoamWaypoint(false);
-    }
 
     if (pendingTimerRef.current !== null) {
       window.clearTimeout(pendingTimerRef.current);
@@ -749,8 +762,8 @@ export function SpaceRobotCompanion({
 
     const settleDelay =
       latestEvent.kind === 'pin_card' || latestEvent.kind === 'camera_recenter'
-        ? 220
-        : 560;
+        ? 240
+        : 580;
 
     pendingTimerRef.current = window.setTimeout(() => {
       pendingTimerRef.current = null;
@@ -762,12 +775,66 @@ export function SpaceRobotCompanion({
         window.clearTimeout(pendingTimerRef.current);
       }
     };
-  }, [latestEvent, isSleeping, pickNewRoamWaypoint, triggerAiReaction]);
+  }, [latestEvent, isSleeping, triggerAiReaction]);
 
-  // 60fps spring-damped flight & bouncy hover animation loop
+  // 60fps curved Bezier flight with soft ease-in, long zero-G inertia coasting, and slow Lissajous breath
   useEffect(() => {
     let rafId = 0;
     let lastTime = performance.now();
+
+    const startCurvedFlight = (
+      goalX: number,
+      goalY: number,
+      now: number,
+      vw: number,
+      vh: number,
+    ) => {
+      const sx = posRef.current.x;
+      const sy = posRef.current.y;
+      const dx = goalX - sx;
+      const dy = goalY - sy;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 4) {
+        flightArcRef.current.active = false;
+        flightArcRef.current.endX = goalX;
+        flightArcRef.current.endY = goalY;
+        return;
+      }
+
+      const duration = clamp(1.55 + Math.sqrt(dist) * 0.115, 1.65, 3.35);
+
+      // Perpendicular unit normal to create a graceful curved arc instead of a straight rail
+      let nx = -dy / dist;
+      let ny = dx / dist;
+      // Bias normal subtly upward for buoyant zero-G feel, alternating gently
+      arcSignRef.current *= -1;
+      if (ny > 0.25) {
+        nx = -nx;
+        ny = -ny;
+      } else if (Math.abs(ny) <= 0.25) {
+        nx *= arcSignRef.current;
+        ny *= arcSignRef.current;
+      }
+
+      const bow = clamp(dist * 0.25, 18, 72);
+      // Blend current live velocity into control point so mid-flight retargets curve seamlessly (C1 continuous)
+      const rawCtrlX =
+        sx + dx * 0.4 + nx * bow + velRef.current.x * (duration * 0.16);
+      const rawCtrlY =
+        sy + dy * 0.4 + ny * bow + velRef.current.y * (duration * 0.16);
+
+      flightArcRef.current = {
+        active: true,
+        startTime: now,
+        duration,
+        startX: sx,
+        startY: sy,
+        ctrlX: clamp(rawCtrlX, 16, vw - ROBOT_WIDTH - 16),
+        ctrlY: clamp(rawCtrlY, 58, vh - ROBOT_HEIGHT - 58),
+        endX: goalX,
+        endY: goalY,
+      };
+    };
 
     const tick = (now: number) => {
       const dt = Math.min((now - lastTime) / 1000, 0.05);
@@ -781,20 +848,21 @@ export function SpaceRobotCompanion({
         const vh = window.innerHeight;
 
         if (!posRef.current.initialized) {
-          posRef.current.x = clamp(vw * 0.08, 26, 160);
-          posRef.current.y = clamp(vh * 0.22, 92, 220);
-          roamTargetRef.current = {
-            x: posRef.current.x,
-            y: posRef.current.y,
-          };
+          const initX = clamp(vw * 0.07, 28, 130);
+          const initY = clamp(vh * 0.23, 96, 210);
+          posRef.current.x = initX;
+          posRef.current.y = initY;
+          roamTargetRef.current = { x: initX, y: initY };
+          flightArcRef.current.endX = initX;
+          flightArcRef.current.endY = initY;
           posRef.current.initialized = true;
         }
 
         let preferredSide: 'left' | 'right' | null = null;
 
         if (!dragStateRef.current.active) {
-          let targetX = posRef.current.x;
-          let targetY = posRef.current.y;
+          let goalX = roamTargetRef.current.x;
+          let goalY = roamTargetRef.current.y;
 
           const holdInPlace =
             isSleepingRef.current ||
@@ -803,123 +871,137 @@ export function SpaceRobotCompanion({
 
           if (!holdInPlace) {
             if (pinnedBodyIdRef.current !== null) {
-              // Fly right beside the centered 340x453 ExhibitionCard and open speech bubble OUTWARD
+              // Glide gracefully along a curved arc beside the centered 340x453 card
               const cardLeft = (vw - 340) * 0.5;
-              const leftFlankX = cardLeft - ROBOT_WIDTH - 20;
+              const leftFlankX = cardLeft - ROBOT_WIDTH - 22;
               if (leftFlankX >= 296) {
-                targetX = leftFlankX;
-                targetY = clamp(vh * 0.5 - 105, 76, vh - ROBOT_HEIGHT - 80);
+                goalX = leftFlankX;
+                goalY = clamp(vh * 0.5 - 100, 80, vh - ROBOT_HEIGHT - 84);
                 preferredSide = 'left';
               } else {
-                targetX = 20;
-                targetY = 76;
+                goalX = 22;
+                goalY = 82;
                 preferredSide = 'right';
               }
-            } else if (
-              activeBodyIdRef.current !== null &&
-              hoverAnchorRef.current.visible
-            ) {
-              // Fly near the hovered planet on the opposite flank of the 240x320 hover card,
-              // opening speech bubble OUTWARD away from both planet and card
-              const anchor = hoverAnchorRef.current;
-              const cardOffset =
-                Math.min(Math.max(anchor.screenRadius, 14), 108) + 16;
-              const cardPlacedRight =
-                anchor.screenX + cardOffset + 240 + 16 <= vw;
-
-              if (cardPlacedRight) {
-                const leftFlankX = anchor.screenX - cardOffset - ROBOT_WIDTH - 14;
-                if (leftFlankX >= 296) {
-                  targetX = leftFlankX;
-                  targetY = clamp(
-                    anchor.screenY - ROBOT_HEIGHT * 0.6,
-                    72,
-                    vh - ROBOT_HEIGHT - 72,
-                  );
-                  preferredSide = 'left';
-                } else {
-                  // Planet is near left edge: perch cleanly above or below the hover card
-                  targetX = clamp(anchor.screenX - 40, 22, vw - 375);
-                  targetY =
-                    anchor.screenY > vh * 0.52
-                      ? clamp(anchor.screenY - 235, 72, vh - 160)
-                      : clamp(anchor.screenY + 185, 72, vh - 135);
-                  preferredSide = 'right';
-                }
-              } else {
-                const rightFlankX = anchor.screenX + cardOffset + 14;
-                if (rightFlankX + 366 <= vw) {
-                  targetX = rightFlankX;
-                  targetY = clamp(
-                    anchor.screenY - ROBOT_HEIGHT * 0.6,
-                    72,
-                    vh - ROBOT_HEIGHT - 72,
-                  );
-                  preferredSide = 'right';
-                } else {
-                  targetX = clamp(anchor.screenX - 40, 298, vw - ROBOT_WIDTH - 22);
-                  targetY =
-                    anchor.screenY > vh * 0.52
-                      ? clamp(anchor.screenY - 235, 72, vh - 160)
-                      : clamp(anchor.screenY + 185, 72, vh - 135);
-                  preferredSide = 'left';
-                }
-              }
-            } else if (
-              anchorModeRef.current === 'panel' &&
-              now < panelFocusUntilRef.current
-            ) {
-              // Peek playfully beside the bottom-right Visual Control Panel with bubble opening left
-              const panelFlankX = vw - 368;
-              targetX = clamp(panelFlankX, 24, vw - ROBOT_WIDTH - 24);
-              targetY = clamp(vh - 255, 80, vh - ROBOT_HEIGHT - 68);
-              if (targetX >= 296) {
-                preferredSide = 'left';
-              }
             } else {
-              targetX = clamp(roamTargetRef.current.x, 22, vw - ROBOT_WIDTH - 22);
-              targetY = clamp(roamTargetRef.current.y, 72, vh - ROBOT_HEIGHT - 68);
-            }
+              // Stay peacefully in the calm observatory zone; only step aside gently if a hover card overlaps us
+              goalX = clamp(roamTargetRef.current.x, 24, vw - ROBOT_WIDTH - 24);
+              goalY = clamp(roamTargetRef.current.y, 82, vh - ROBOT_HEIGHT - 74);
 
-            // Keep out of bottom-right ControlPanel footprint when panel is visible
-            if (targetX > vw - 310 && targetY > vh - 330) {
-              targetX = clamp(vw - 368, 22, vw - ROBOT_WIDTH - 22);
+              if (
+                activeBodyIdRef.current !== null &&
+                hoverAnchorRef.current.visible
+              ) {
+                const anchor = hoverAnchorRef.current;
+                const cardOffset =
+                  Math.min(Math.max(anchor.screenRadius, 14), 108) + 16;
+                const cardPlacedRight =
+                  anchor.screenX + cardOffset + 240 + 16 <= vw;
+                const cardX = clamp(
+                  cardPlacedRight
+                    ? anchor.screenX + cardOffset
+                    : anchor.screenX - cardOffset - 240,
+                  16,
+                  Math.max(16, vw - 256),
+                );
+                const cardY = clamp(
+                  anchor.screenY - 320 * 0.48,
+                  16,
+                  Math.max(16, vh - 336),
+                );
+
+                // Check if our robot + right-side bubble box would collide with the 240x320 hover card
+                const myRight =
+                  bubbleSideRef.current === 'right' ? goalX + 358 : goalX + ROBOT_WIDTH;
+                const myLeft =
+                  bubbleSideRef.current === 'left' ? goalX - 284 : goalX;
+                const overlapsCard =
+                  myRight > cardX - 14 &&
+                  myLeft < cardX + 254 &&
+                  goalY + 135 > cardY - 12 &&
+                  goalY < cardY + 332;
+
+                if (overlapsCard) {
+                  if (cardY > 210) {
+                    goalY = clamp(cardY - 148, 76, vh - ROBOT_HEIGHT - 74);
+                  } else {
+                    goalY = clamp(cardY + 340, 84, vh - ROBOT_HEIGHT - 74);
+                  }
+                }
+              }
+
+              // Keep clear of bottom-right ControlPanel
+              if (goalX > vw - 320 && goalY > vh - 340) {
+                goalX = clamp(vw - 380, 24, vw - ROBOT_WIDTH - 24);
+              }
             }
           } else {
-            // Even when held in place for chat, keep within safe viewport bounds
-            targetX = clamp(posRef.current.x, 20, vw - ROBOT_WIDTH - 20);
-            targetY = clamp(posRef.current.y, 68, vh - ROBOT_HEIGHT - 76);
-            if (pinnedBodyIdRef.current !== null && posRef.current.x >= 296 && posRef.current.x < vw * 0.5) {
+            goalX = clamp(posRef.current.x, 20, vw - ROBOT_WIDTH - 20);
+            goalY = clamp(posRef.current.y, 70, vh - ROBOT_HEIGHT - 76);
+            if (
+              pinnedBodyIdRef.current !== null &&
+              posRef.current.x >= 296 &&
+              posRef.current.x < vw * 0.5
+            ) {
               preferredSide = 'left';
             }
           }
 
-          // Smooth spring-damper flight physics
-          const stiffness = holdInPlace ? 14 : 4.6;
-          const damping = holdInPlace ? 0.74 : 0.84;
-
-          velRef.current.x =
-            (velRef.current.x + (targetX - posRef.current.x) * stiffness * dt) *
-            damping;
-          velRef.current.y =
-            (velRef.current.y + (targetY - posRef.current.y) * stiffness * dt) *
-            damping;
-
-          // Cap max flight speed so movement across screen feels playful, not teleporting
-          const speed = Math.hypot(velRef.current.x, velRef.current.y);
-          const maxStep = 15;
-          if (speed > maxStep) {
-            velRef.current.x = (velRef.current.x / speed) * maxStep;
-            velRef.current.y = (velRef.current.y / speed) * maxStep;
+          // Start or retarget curved Bezier flight only when goal shifts meaningfully
+          const goalDelta = Math.hypot(
+            goalX - flightArcRef.current.endX,
+            goalY - flightArcRef.current.endY,
+          );
+          if (goalDelta > 16) {
+            startCurvedFlight(goalX, goalY, now, vw, vh);
           }
 
-          posRef.current.x += velRef.current.x;
-          posRef.current.y += velRef.current.y;
+          if (flightArcRef.current.active) {
+            const arc = flightArcRef.current;
+            const elapsed = (now - arc.startTime) / 1000;
+            const tau = clamp(elapsed / arc.duration, 0, 1);
+
+            // Asymmetric C2 zero-G curve: s(tau) = 1 - (1 - tau)^3 * (1 + 3*tau)
+            // Soft thruster ease-in over first 1/3, followed by long 2/3 weightless inertia coasting!
+            const oneMinus = 1 - tau;
+            const s = 1 - oneMinus * oneMinus * oneMinus * (1 + 3 * tau);
+            const dsDtau = 12 * tau * oneMinus * oneMinus;
+
+            const invS = 1 - s;
+            posRef.current.x =
+              invS * invS * arc.startX +
+              2 * invS * s * arc.ctrlX +
+              s * s * arc.endX;
+            posRef.current.y =
+              invS * invS * arc.startY +
+              2 * invS * s * arc.ctrlY +
+              s * s * arc.endY;
+
+            // Analytical Bezier derivative for silky continuous velocity & banking
+            const dBxDs =
+              2 * invS * (arc.ctrlX - arc.startX) +
+              2 * s * (arc.endX - arc.ctrlX);
+            const dByDs =
+              2 * invS * (arc.ctrlY - arc.startY) +
+              2 * s * (arc.endY - arc.ctrlY);
+            const sRate = dsDtau / arc.duration;
+            velRef.current.x = dBxDs * sRate;
+            velRef.current.y = dByDs * sRate;
+
+            if (tau >= 1) {
+              arc.active = false;
+              velRef.current.x = 0;
+              velRef.current.y = 0;
+            }
+          } else {
+            velRef.current.x *= Math.exp(-5 * dt);
+            velRef.current.y *= Math.exp(-5 * dt);
+          }
         }
 
         rootEl.style.transform = `translate3d(${posRef.current.x.toFixed(
-          1,
-        )}px, ${posRef.current.y.toFixed(1)}px, 0)`;
+          2,
+        )}px, ${posRef.current.y.toFixed(2)}px, 0)`;
 
         // Flip speech bubble side cleanly so it never clips off-screen or overlaps cards
         let nextSide: 'right' | 'left';
@@ -937,15 +1019,26 @@ export function SpaceRobotCompanion({
           setBubbleSide(nextSide);
         }
 
-        // Bouncy retro hover bob + velocity banking tilt
+        // Slow, serene zero-G figure-8 Lissajous breathing drift + subtle damped banking
         const t = now / 1000;
-        const bobY = isSleepingRef.current
-          ? Math.sin(t * 1.4) * 2.2
-          : Math.sin(t * 3.4) * 5.2 + Math.cos(t * 6.8) * 1.1;
-        const bankDeg = clamp(velRef.current.x * 1.55, -13, 13);
-        bodyEl.style.transform = `translate3d(0, ${bobY.toFixed(
+        const floatScale = isSleepingRef.current ? 0.45 : 1;
+        const driftX =
+          (Math.sin(t * 0.56) * 2.8 + Math.cos(t * 0.24) * 1.3) * floatScale;
+        const driftY =
+          (Math.sin(t * 0.82 + 0.7) * 3.2 + Math.sin(t * 0.35) * 1.2) *
+          floatScale;
+
+        const targetBank =
+          clamp(velRef.current.x * 0.032, -6.5, 6.5) +
+          Math.sin(t * 0.52) * 1.3 * floatScale;
+        smoothedBankRef.current +=
+          (targetBank - smoothedBankRef.current) * Math.min(1, dt * 6.5);
+
+        bodyEl.style.transform = `translate3d(${driftX.toFixed(
           2,
-        )}px, 0) rotate(${bankDeg.toFixed(2)}deg)`;
+        )}px, ${driftY.toFixed(2)}px, 0) rotate(${smoothedBankRef.current.toFixed(
+          2,
+        )}deg)`;
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -1015,8 +1108,11 @@ export function SpaceRobotCompanion({
     dragStateRef.current.pointerId = -1;
 
     if (wasDragged) {
-      manualHoldUntilRef.current = performance.now() + 16000;
+      manualHoldUntilRef.current = performance.now() + 18000;
       roamTargetRef.current = { x: posRef.current.x, y: posRef.current.y };
+      flightArcRef.current.active = false;
+      flightArcRef.current.endX = posRef.current.x;
+      flightArcRef.current.endY = posRef.current.y;
       return;
     }
 

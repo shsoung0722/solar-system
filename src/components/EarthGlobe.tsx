@@ -39,10 +39,14 @@ interface EarthGlobeProps {
   onRegisterBody?: RegisterBodyFn;
 }
 
+const BASE_URL =
+  (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ??
+  '/';
+
 const HIGH_RES_EARTH_ASSETS = {
-  day: '/src/assets/images/earth_day_satellite_1797012169882.jpg',
-  clouds: '/src/assets/images/earth_clouds_satellite_1797012170226.jpg',
-  night: '/src/assets/images/earth_night_satellite_1797012172214.jpg',
+  day: `${BASE_URL}src/assets/images/earth_day_satellite_1797012169882.jpg`,
+  clouds: `${BASE_URL}src/assets/images/earth_clouds_satellite_1797012170226.jpg`,
+  night: `${BASE_URL}src/assets/images/earth_night_satellite_1797012172214.jpg`,
 } as const;
 
 const THEME_EARTH_TINTS: Record<
