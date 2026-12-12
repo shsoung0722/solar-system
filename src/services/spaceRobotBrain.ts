@@ -60,16 +60,16 @@ export interface RobotReactionResult {
 }
 
 const FIREBASE_WEB_CONFIG = {
-  projectId: 'gen-lang-client-0873385758',
-  appId: '1:263926410623:web:71ec62a6c73a28f42fbe4a',
-  storageBucket: 'gen-lang-client-0873385758.firebasestorage.app',
+  projectId: 'gen-lang-client-0397682890',
+  appId: '1:359287292045:web:93979964bd41994ad662c4',
+  storageBucket: 'gen-lang-client-0397682890.firebasestorage.app',
   apiKey: (import.meta as unknown as { env?: { VITE_FIREBASE_API_KEY?: string } }).env?.VITE_FIREBASE_API_KEY ?? '',
-  authDomain: 'gen-lang-client-0873385758.firebaseapp.com',
-  messagingSenderId: '263926410623',
+  authDomain: 'gen-lang-client-0397682890.firebaseapp.com',
+  messagingSenderId: '359287292045',
 };
 
 const RECAPTCHA_ENTERPRISE_SITE_KEY =
-  '6LfcokUuAAAAAJjVLqOMIhGtmyVDPwk5uKzQxvBc';
+  '6Lem-EUuAAAAABc4CyHpxPGbx52t2JgE7PSjPnmV';
 
 const ROBOT_SYSTEM_INSTRUCTION = `당신은 소형 레트로 우주 탐사 로봇 동반자 '삐뽀(PIPO-03)'입니다.
 
