@@ -1,0 +1,6 @@
+{
+  "name": "Aetheria — Liquid Chrome 3D Art",
+  "description": "An interactive full-screen 3D visual art experience featuring a custom GLSL iridescent liquid-chrome prismatic sculpture, fluid cursor-reactive galaxy particles, and cinematic post-processing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

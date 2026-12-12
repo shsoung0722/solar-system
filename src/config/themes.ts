@@ -1,0 +1,77 @@
+import { ThemeConfig, ThemeId } from '../types/scene';
+
+export const THEMES: Record<ThemeId, ThemeConfig> = {
+  aurora: {
+    id: 'aurora',
+    label: '오로라',
+    englishName: 'Aurora',
+    swatchHex: '#38f2cf',
+    accentHex: '#48e5ff',
+    accentGlowRgba: 'rgba(72, 229, 255, 0.28)',
+    baseColor: '#090e1f',
+    primaryColor: '#2cf2c8',
+    secondaryColor: '#7b5cff',
+    fresnelColor: '#6be8ff',
+    iridescencePhase: [0.0, 0.34, 0.68],
+    particleCore: '#88f7ff',
+    particleOuter: '#8d6bff',
+    particleExcite: '#59ffd8',
+    keyLightColor: '#a8f0ff',
+    rimLightColor: '#9b6dff',
+    fillLightColor: '#1f4b6e',
+    bloomIntensity: 1.15,
+    chromaticOffset: 0.0014,
+  },
+  cyberpunk: {
+    id: 'cyberpunk',
+    label: '사이버펑크',
+    englishName: 'Cyberpunk',
+    swatchHex: '#ff3b9a',
+    accentHex: '#ff46a2',
+    accentGlowRgba: 'rgba(255, 70, 162, 0.3)',
+    baseColor: '#12071b',
+    primaryColor: '#ff2e93',
+    secondaryColor: '#00eaff',
+    fresnelColor: '#ff66c4',
+    iridescencePhase: [0.12, 0.56, 0.85],
+    particleCore: '#ff52b2',
+    particleOuter: '#00e5ff',
+    particleExcite: '#ffd166',
+    keyLightColor: '#ff6ec7',
+    rimLightColor: '#00f0ff',
+    fillLightColor: '#3b1566',
+    bloomIntensity: 1.35,
+    chromaticOffset: 0.0022,
+  },
+  gold: {
+    id: 'gold',
+    label: '골드',
+    englishName: 'Gold',
+    swatchHex: '#f5be58',
+    accentHex: '#f7c566',
+    accentGlowRgba: 'rgba(247, 197, 102, 0.28)',
+    baseColor: '#171008',
+    primaryColor: '#ffd479',
+    secondaryColor: '#e07248',
+    fresnelColor: '#fff1c1',
+    iridescencePhase: [0.05, 0.22, 0.48],
+    particleCore: '#ffe6a3',
+    particleOuter: '#e88b4f',
+    particleExcite: '#fff7de',
+    keyLightColor: '#ffe4a8',
+    rimLightColor: '#ff8a4c',
+    fillLightColor: '#4f3520',
+    bloomIntensity: 1.1,
+    chromaticOffset: 0.0011,
+  },
+};
+
+export const THEME_LIST: ThemeConfig[] = [
+  THEMES.aurora,
+  THEMES.cyberpunk,
+  THEMES.gold,
+];
+
+export function getThemeConfig(id: ThemeId): ThemeConfig {
+  return THEMES[id] ?? THEMES.aurora;
+}

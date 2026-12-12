@@ -1,0 +1,388 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei';
+import {
+  Bloom,
+  ChromaticAberration,
+  EffectComposer,
+  Vignette,
+} from '@react-three/postprocessing';
+import { BlendFunction } from 'postprocessing';
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import { getThemeConfig } from '../config/themes';
+import { SceneSettings, ThemeId } from '../types/scene';
+import { SolarSystem } from './SolarSystem';
+import { GalaxyParticles } from './GalaxyParticles';
+
+interface VisualSceneProps {
+  settings: SceneSettings;
+  isSoftwareGl: boolean;
+}
+
+const _keyColor = new THREE.Color();
+const _rimColor = new THREE.Color();
+const _fillColor = new THREE.Color();
+
+/**
+ * Generates a zero-dependency procedural studio environment map via RoomEnvironment
+ * so metallic and glass surfaces catch authentic architectural specular reflections.
+ */
+function StudioEnvironment() {
+  const { gl, scene } = useThree();
+
+  useEffect(() => {
+    const pmrem = new THREE.PMREMGenerator(gl);
+    const roomEnv = new RoomEnvironment();
+    const envTarget = pmrem.fromScene(roomEnv, 0.04);
+    scene.environment = envTarget.texture;
+    roomEnv.dispose();
+    pmrem.dispose();
+
+    return () => {
+      scene.environment = null;
+      envTarget.dispose();
+    };
+  }, [gl, scene]);
+
+  return null;
+}
+
+/**
+ * Balanced 3-point studio lighting rig that transitions smoothly with theme changes.
+ */
+function StudioLighting({ theme }: { theme: ThemeId }) {
+  const keyLightRef = useRef<THREE.DirectionalLight>(null);
+  const rimLightRef = useRef<THREE.PointLight>(null);
+  const fillLightRef = useRef<THREE.HemisphereLight>(null);
+
+  useFrame((_, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
+    const cfg = getThemeConfig(theme);
+    const alpha = 1 - Math.exp(-4.5 * dt);
+
+    _keyColor.set(cfg.keyLightColor);
+    _rimColor.set(cfg.rimLightColor);
+    _fillColor.set(cfg.fillLightColor);
+
+    if (keyLightRef.current) {
+      keyLightRef.current.color.lerp(_keyColor, alpha);
+    }
+    if (rimLightRef.current) {
+      rimLightRef.current.color.lerp(_rimColor, alpha);
+    }
+    if (fillLightRef.current) {
+      fillLightRef.current.color.lerp(_fillColor, alpha);
+    }
+  });
+
+  const initial = getThemeConfig(theme);
+
+  return (
+    <>
+      <hemisphereLight
+        ref={fillLightRef}
+        args={[initial.fillLightColor, '#05050A', 0.9]}
+      />
+      <directionalLight
+        ref={keyLightRef}
+        position={[5, 6, 4]}
+        intensity={2.2}
+        color={initial.keyLightColor}
+      />
+      <pointLight
+        ref={rimLightRef}
+        position={[-5.5, -2.5, -4.5]}
+        intensity={18}
+        distance={22}
+        decay={2}
+        color={initial.rimLightColor}
+      />
+    </>
+  );
+}
+
+/**
+ * GPU Post-processing stack: cinematic Bloom, radial Chromatic Aberration, and subtle Vignette.
+ */
+function PostProcessingStack({ theme }: { theme: ThemeId }) {
+  const cfg = getThemeConfig(theme);
+  const chromaticOffset = useMemo(
+    () => new THREE.Vector2(cfg.chromaticOffset, cfg.chromaticOffset),
+    [cfg.chromaticOffset],
+  );
+
+  return (
+    <EffectComposer multisampling={0}>
+      <Bloom
+        mipmapBlur
+        luminanceThreshold={0.72}
+        luminanceSmoothing={0.28}
+        intensity={cfg.bloomIntensity}
+        radius={0.72}
+      />
+      <ChromaticAberration
+        blendFunction={BlendFunction.NORMAL}
+        offset={chromaticOffset}
+        radialModulation
+        modulationOffset={0.28}
+      />
+      <Vignette eskil={false} offset={0.26} darkness={0.58} />
+    </EffectComposer>
+  );
+}
+
+/**
+ * Paces software WebGL rendering with WebGL2 fenceSync + 80ms breather so CPU
+ * rasterizers (SwiftShader) stay responsive and never starve the browser thread.
+ */
+function SoftwareGlPacer({
+  settings,
+}: {
+  settings: SceneSettings;
+}) {
+  const { gl, invalidate } = useThree();
+
+  useEffect(() => {
+    invalidate();
+  }, [
+    invalidate,
+    settings.theme,
+    settings.orbitSpeed,
+    settings.particleSpeed,
+    settings.particleCount,
+  ]);
+
+  useEffect(() => {
+    let active = true;
+    let timerId = 0;
+
+    const scheduleNext = () => {
+      if (!active) return;
+      const ctx = gl.getContext() as WebGL2RenderingContext;
+      if (ctx && typeof ctx.fenceSync === 'function') {
+        const sync = ctx.fenceSync(ctx.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        ctx.flush();
+        const poll = () => {
+          if (!active) {
+            if (sync) ctx.deleteSync(sync);
+            return;
+          }
+          const status = sync
+            ? ctx.getSyncParameter(sync, ctx.SYNC_STATUS)
+            : ctx.SIGNALED;
+          if (status === ctx.UNSIGNALED) {
+            timerId = window.setTimeout(poll, 5);
+          } else {
+            if (sync) ctx.deleteSync(sync);
+            timerId = window.setTimeout(() => {
+              if (!active) return;
+              invalidate();
+              scheduleNext();
+            }, 80);
+          }
+        };
+        timerId = window.setTimeout(poll, 5);
+      } else {
+        timerId = window.setTimeout(() => {
+          if (!active) return;
+          invalidate();
+          scheduleNext();
+        }, 100);
+      }
+    };
+
+    invalidate();
+    scheduleNext();
+
+    return () => {
+      active = false;
+      window.clearTimeout(timerId);
+    };
+  }, [gl, invalidate]);
+
+  return null;
+}
+
+/**
+ * Keeps the hero sculpture framed with generous breathing room on both desktop
+ * widescreens and narrow mobile portrait viewports without fighting manual zoom.
+ */
+function ResponsiveCamera() {
+  const { camera, size } = useThree();
+  const lastModeRef = useRef<'desktop' | 'portrait' | null>(null);
+
+  useEffect(() => {
+    const aspect = size.width / Math.max(size.height, 1);
+    const mode = aspect < 0.9 ? 'portrait' : 'desktop';
+    if (lastModeRef.current === mode) return;
+    lastModeRef.current = mode;
+
+    if (mode === 'portrait') {
+      const dist = Math.min(112.0, Math.max(92.0, 66.0 / Math.pow(aspect, 0.5)));
+      camera.position.set(0, 50.0, dist);
+    } else {
+      camera.position.set(0, 39.0, 80.0);
+    }
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+  }, [camera, size.width, size.height]);
+
+  return null;
+}
+
+/**
+ * OrbitControls configured with native 3D cursor-focused scroll zoom (zoomToCursor),
+ * smooth panning, bounded solar-system target freedom, and double-click smooth re-centering.
+ */
+function SolarOrbitControls({ isSoftwareGl }: { isSoftwareGl: boolean }) {
+  const { gl, invalidate } = useThree();
+  const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const recenteringRef = useRef(false);
+
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+
+    controls.zoomToCursor = true;
+    controls.screenSpacePanning = true;
+
+    const cancelRecenter = () => {
+      recenteringRef.current = false;
+    };
+    const clampTargetRadius = () => {
+      if (controls.target.lengthSq() > 85 * 85) {
+        controls.target.setLength(85);
+      }
+    };
+    const onDoubleClick = () => {
+      recenteringRef.current = true;
+      invalidate();
+    };
+
+    controls.addEventListener('start', cancelRecenter);
+    controls.addEventListener('change', clampTargetRadius);
+    gl.domElement.addEventListener('dblclick', onDoubleClick);
+
+    return () => {
+      controls.removeEventListener('start', cancelRecenter);
+      controls.removeEventListener('change', clampTargetRadius);
+      gl.domElement.removeEventListener('dblclick', onDoubleClick);
+    };
+  }, [gl, invalidate]);
+
+  useFrame((_, rawDelta) => {
+    const controls = controlsRef.current;
+    if (!controls || !recenteringRef.current) return;
+
+    const dt = Math.min(rawDelta, 0.05);
+    controls.target.x = THREE.MathUtils.damp(controls.target.x, 0, 7, dt);
+    controls.target.y = THREE.MathUtils.damp(controls.target.y, 0, 7, dt);
+    controls.target.z = THREE.MathUtils.damp(controls.target.z, 0, 7, dt);
+    controls.update();
+
+    if (controls.target.lengthSq() < 0.0004) {
+      controls.target.set(0, 0, 0);
+      controls.update();
+      recenteringRef.current = false;
+    } else if (isSoftwareGl) {
+      invalidate();
+    }
+  });
+
+  return (
+    <OrbitControls
+      ref={controlsRef}
+      makeDefault
+      enablePan
+      enableZoom
+      enableRotate
+      zoomToCursor
+      screenSpacePanning
+      enableDamping={!isSoftwareGl}
+      dampingFactor={0.055}
+      minDistance={2.2}
+      maxDistance={210}
+      rotateSpeed={0.75}
+      zoomSpeed={1.75}
+      panSpeed={0.9}
+    />
+  );
+}
+
+export function VisualScene({ settings, isSoftwareGl }: VisualSceneProps) {
+  const [contextLost, setContextLost] = useState(false);
+
+  return (
+    <div
+      className="fixed inset-0 h-full w-full bg-[#05050A]"
+      data-testid="visual-canvas-container"
+      data-theme={settings.theme}
+      data-particles={settings.particleCount}
+    >
+      {contextLost ? (
+        <div className="flex h-full w-full items-center justify-center bg-[#05050A] px-6 text-center">
+          <div className="max-w-sm rounded-2xl border border-white/10 bg-white/[0.04] p-6">
+            <p className="font-display text-base font-medium text-slate-100">
+              3D 그래픽 컨텍스트가 일시 중단되었습니다
+            </p>
+            <p className="mt-2 text-sm text-slate-400">
+              페이지를 새로고침하면 인터랙티브 비주얼이 다시 시작됩니다.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <Canvas
+          frameloop={isSoftwareGl ? 'demand' : 'always'}
+          dpr={isSoftwareGl ? 1 : [1, 2]}
+          camera={{ position: [0, 39.0, 80.0], fov: 44, near: 0.1, far: 820 }}
+          gl={{
+            antialias: !isSoftwareGl,
+            powerPreference: 'high-performance',
+            toneMapping: THREE.ACESFilmicToneMapping,
+            toneMappingExposure: 1.04,
+          }}
+          onCreated={({ gl }) => {
+            gl.outputColorSpace = THREE.SRGBColorSpace;
+            const canvas = gl.domElement;
+            const onLost = (e: Event) => {
+              e.preventDefault();
+              setContextLost(true);
+            };
+            const onRestored = () => {
+              setContextLost(false);
+            };
+            canvas.addEventListener('webglcontextlost', onLost, false);
+            canvas.addEventListener('webglcontextrestored', onRestored, false);
+          }}
+        >
+          <color attach="background" args={['#05050A']} />
+          <fogExp2 attach="fog" args={['#05050A', 0.00105]} />
+
+          <ResponsiveCamera />
+          <StudioEnvironment />
+          <StudioLighting theme={settings.theme} />
+
+          <SolarSystem
+            theme={settings.theme}
+            orbitSpeed={settings.orbitSpeed}
+          />
+          <GalaxyParticles
+            theme={settings.theme}
+            particleSpeed={settings.particleSpeed}
+            particleCount={settings.particleCount}
+          />
+
+          <SolarOrbitControls isSoftwareGl={isSoftwareGl} />
+
+          {isSoftwareGl ? (
+            <SoftwareGlPacer settings={settings} />
+          ) : (
+            <PostProcessingStack theme={settings.theme} />
+          )}
+        </Canvas>
+      )}
+    </div>
+  );
+}
