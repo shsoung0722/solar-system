@@ -1,12 +1,16 @@
 import { MutableRefObject, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { RegisterBodyFn } from '../config/celestialBodies';
 import {
   gasGiantVertexShader,
   jupiterFragmentShader,
+  neptuneFragmentShader,
   saturnFragmentShader,
   saturnRingFragmentShader,
   saturnRingVertexShader,
+  uranusFragmentShader,
+  uranusRingFragmentShader,
 } from '../shaders/gasGiantShader';
 import {
   planetAtmoFragmentShader,
@@ -19,7 +23,7 @@ import {
   OrbitConfig,
 } from '../simulation/orbitalMechanics';
 
-export type GasGiantKind = 'jupiter' | 'saturn';
+export type GasGiantKind = 'jupiter' | 'saturn' | 'uranus' | 'neptune';
 
 interface GasGiantProps {
   kind: GasGiantKind;
@@ -33,6 +37,7 @@ interface GasGiantProps {
   atmoStrength?: number;
   ringInnerRadius?: number;
   ringOuterRadius?: number;
+  onRegisterBody?: RegisterBodyFn;
 }
 
 const _planetPos = { x: 0, y: 0, z: 0 };
@@ -40,6 +45,19 @@ const _sunDir = { x: 1, y: 0, z: 0 };
 const _sunDirVec = new THREE.Vector3();
 const _invQuat = new THREE.Quaternion();
 const _localSunDir = new THREE.Vector3();
+
+function getOblateness(kind: GasGiantKind): number {
+  switch (kind) {
+    case 'saturn':
+      return 0.91;
+    case 'jupiter':
+      return 0.94;
+    case 'uranus':
+      return 0.977;
+    case 'neptune':
+      return 0.983;
+  }
+}
 
 export function GasGiant({
   kind,
@@ -53,11 +71,15 @@ export function GasGiant({
   atmoStrength = 0.95,
   ringInnerRadius = 1.78,
   ringOuterRadius = 3.25,
+  onRegisterBody,
 }: GasGiantProps) {
   const groupRef = useRef<THREE.Group>(null);
   const tiltGroupRef = useRef<THREE.Group>(null);
   const meshRef = useRef<THREE.Mesh>(null);
   const simTimeRef = useRef(0);
+
+  const hasRings = kind === 'saturn' || kind === 'uranus';
+  const oblateness = getOblateness(kind);
 
   const initialPlacement = useMemo(() => {
     const pos = evaluateOrbitPosition(orbitConfig.initialAngle, orbitConfig);
@@ -77,17 +99,17 @@ export function GasGiant({
 
   const ringGeometry = useMemo(
     () =>
-      kind === 'saturn'
+      hasRings
         ? new THREE.RingGeometry(ringInnerRadius, ringOuterRadius, 160, 4)
         : null,
-    [kind, ringInnerRadius, ringOuterRadius],
+    [hasRings, ringInnerRadius, ringOuterRadius],
   );
 
   const surfaceMaterial = useMemo(() => {
-    if (kind === 'jupiter') {
+    if (kind === 'saturn') {
       return new THREE.ShaderMaterial({
         vertexShader: gasGiantVertexShader,
-        fragmentShader: jupiterFragmentShader,
+        fragmentShader: saturnFragmentShader,
         uniforms: {
           uSunDir: {
             value: new THREE.Vector3(
@@ -96,14 +118,31 @@ export function GasGiant({
               initialPlacement.sunDir.z,
             ),
           },
+          uLocalSunDir: {
+            value: new THREE.Vector3(
+              initialPlacement.sunDir.x,
+              initialPlacement.sunDir.y,
+              initialPlacement.sunDir.z,
+            ),
+          },
           uTime: { value: 0 },
+          uPlanetRadius: { value: radius },
+          uRingInner: { value: ringInnerRadius },
+          uRingOuter: { value: ringOuterRadius },
         },
       });
     }
 
+    const fragmentShader =
+      kind === 'jupiter'
+        ? jupiterFragmentShader
+        : kind === 'uranus'
+          ? uranusFragmentShader
+          : neptuneFragmentShader;
+
     return new THREE.ShaderMaterial({
       vertexShader: gasGiantVertexShader,
-      fragmentShader: saturnFragmentShader,
+      fragmentShader,
       uniforms: {
         uSunDir: {
           value: new THREE.Vector3(
@@ -112,17 +151,7 @@ export function GasGiant({
             initialPlacement.sunDir.z,
           ),
         },
-        uLocalSunDir: {
-          value: new THREE.Vector3(
-            initialPlacement.sunDir.x,
-            initialPlacement.sunDir.y,
-            initialPlacement.sunDir.z,
-          ),
-        },
         uTime: { value: 0 },
-        uPlanetRadius: { value: radius },
-        uRingInner: { value: ringInnerRadius },
-        uRingOuter: { value: ringOuterRadius },
       },
     });
   }, [kind, initialPlacement, radius, ringInnerRadius, ringOuterRadius]);
@@ -151,10 +180,11 @@ export function GasGiant({
   );
 
   const ringMaterial = useMemo(() => {
-    if (kind !== 'saturn') return null;
+    if (!hasRings) return null;
     return new THREE.ShaderMaterial({
       vertexShader: saturnRingVertexShader,
-      fragmentShader: saturnRingFragmentShader,
+      fragmentShader:
+        kind === 'saturn' ? saturnRingFragmentShader : uranusRingFragmentShader,
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -178,7 +208,15 @@ export function GasGiant({
         uRingOuter: { value: ringOuterRadius },
       },
     });
-  }, [kind, initialPlacement, radius, ringInnerRadius, ringOuterRadius]);
+  }, [hasRings, kind, initialPlacement, radius, ringInnerRadius, ringOuterRadius]);
+
+  useEffect(() => {
+    if (!onRegisterBody || !groupRef.current) return;
+    onRegisterBody(kind, groupRef.current, radius);
+    return () => {
+      onRegisterBody(kind, null, radius);
+    };
+  }, [kind, radius, onRegisterBody]);
 
   useEffect(() => {
     return () => {
@@ -224,21 +262,19 @@ export function GasGiant({
       meshRef.current.rotation.y += dt * spinSpeed * (0.25 + orbitSpeed * 0.75);
     }
 
-    // Update Saturn's real-time ring-on-planet and planet-on-ring shadows
-    if (kind === 'saturn') {
-      if (meshRef.current && surfaceMaterial.uniforms.uLocalSunDir) {
-        meshRef.current.getWorldQuaternion(_invQuat).invert();
-        _localSunDir.copy(_sunDirVec).applyQuaternion(_invQuat).normalize();
-        surfaceMaterial.uniforms.uLocalSunDir.value.copy(_localSunDir);
-      }
-      if (ringMaterial) {
-        ringMaterial.uniforms.uSunDir.value.copy(_sunDirVec);
-        ringMaterial.uniforms.uPlanetCenter.value.set(
-          _planetPos.x,
-          _planetPos.y,
-          _planetPos.z,
-        );
-      }
+    // Update real-time ring-on-planet (Saturn) and planet-on-ring (Saturn & Uranus) shadows
+    if (kind === 'saturn' && meshRef.current && surfaceMaterial.uniforms.uLocalSunDir) {
+      meshRef.current.getWorldQuaternion(_invQuat).invert();
+      _localSunDir.copy(_sunDirVec).applyQuaternion(_invQuat).normalize();
+      surfaceMaterial.uniforms.uLocalSunDir.value.copy(_localSunDir);
+    }
+    if (ringMaterial) {
+      ringMaterial.uniforms.uSunDir.value.copy(_sunDirVec);
+      ringMaterial.uniforms.uPlanetCenter.value.set(
+        _planetPos.x,
+        _planetPos.y,
+        _planetPos.z,
+      );
     }
   });
 
@@ -252,12 +288,12 @@ export function GasGiant({
       ]}
     >
       <group ref={tiltGroupRef} rotation={[0.14, 0, -axialTiltRad]}>
-        {/* Gas Giant Oblate Body (authentic slight polar flattening for Jupiter & Saturn) */}
+        {/* Oblate Giant Body (authentic polar flattening for Jupiter, Saturn, Uranus, Neptune) */}
         <mesh
           ref={meshRef}
           geometry={sphereGeometry}
           material={surfaceMaterial}
-          scale={[1, kind === 'saturn' ? 0.91 : 0.94, 1]}
+          scale={[1, oblateness, 1]}
           renderOrder={1}
         />
 
@@ -265,11 +301,11 @@ export function GasGiant({
         <mesh
           geometry={atmoGeometry}
           material={atmoMaterial}
-          scale={[1, kind === 'saturn' ? 0.91 : 0.94, 1]}
+          scale={[1, oblateness, 1]}
           renderOrder={2}
         />
 
-        {/* Saturn's Multi-Band Translucent Ring System */}
+        {/* Multi-Band Translucent Ring System (Saturn & Uranus) */}
         {ringGeometry && ringMaterial && (
           <mesh
             geometry={ringGeometry}

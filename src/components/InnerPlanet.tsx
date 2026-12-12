@@ -1,6 +1,7 @@
 import { MutableRefObject, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { RegisterBodyFn } from '../config/celestialBodies';
 import {
   marsFragmentShader,
   mercuryFragmentShader,
@@ -28,6 +29,7 @@ interface InnerPlanetProps {
   spinSpeed?: number;
   atmoColor?: string;
   atmoStrength?: number;
+  onRegisterBody?: RegisterBodyFn;
 }
 
 const _planetPos = { x: 0, y: 0, z: 0 };
@@ -54,6 +56,7 @@ export function InnerPlanet({
   spinSpeed = 0.2,
   atmoColor,
   atmoStrength = 1.15,
+  onRegisterBody,
 }: InnerPlanetProps) {
   const groupRef = useRef<THREE.Group>(null);
   const meshRef = useRef<THREE.Mesh>(null);
@@ -119,6 +122,14 @@ export function InnerPlanet({
       },
     });
   }, [atmoColor, atmoStrength, initialPlacement]);
+
+  useEffect(() => {
+    if (!onRegisterBody || !groupRef.current) return;
+    onRegisterBody(kind, groupRef.current, radius);
+    return () => {
+      onRegisterBody(kind, null, radius);
+    };
+  }, [kind, radius, onRegisterBody]);
 
   useEffect(() => {
     return () => {

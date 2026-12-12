@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { RegisterBodyFn } from '../config/celestialBodies';
 import { getThemeConfig } from '../config/themes';
 import {
   sunChromosphereFragmentShader,
@@ -15,6 +16,7 @@ import { ThemeId } from '../types/scene';
 interface SunStarProps {
   theme: ThemeId;
   flowSpeed: number;
+  onRegisterBody?: RegisterBodyFn;
 }
 
 const SUN_PALETTES: Record<
@@ -104,13 +106,21 @@ function createProminenceLoopGeometry(
   return new THREE.TubeGeometry(curve, 36, 0.048, 8, false);
 }
 
-export function SunStar({ theme, flowSpeed }: SunStarProps) {
+export function SunStar({ theme, flowSpeed, onRegisterBody }: SunStarProps) {
   const photosphereRef = useRef<THREE.Mesh>(null);
   const chromoRef = useRef<THREE.Mesh>(null);
   const prominencesGroupRef = useRef<THREE.Group>(null);
   const coronaRef = useRef<THREE.Mesh>(null);
   const sunLightRef = useRef<THREE.PointLight>(null);
   const simTimeRef = useRef(0);
+
+  useEffect(() => {
+    if (!onRegisterBody || !photosphereRef.current) return;
+    onRegisterBody('sun', photosphereRef.current, 2.05);
+    return () => {
+      onRegisterBody('sun', null, 2.05);
+    };
+  }, [onRegisterBody]);
 
   const initialPalette = SUN_PALETTES.aurora;
   const initialTheme = useMemo(() => getThemeConfig('aurora'), []);

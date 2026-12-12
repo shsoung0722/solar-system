@@ -10,8 +10,10 @@ import {
   MARS_ORBIT_CONFIG,
   MERCURY_ORBIT_CONFIG,
   MOON_ORBIT_CONFIG,
+  NEPTUNE_ORBIT_CONFIG,
   OrbitConfig,
   SATURN_ORBIT_CONFIG,
+  URANUS_ORBIT_CONFIG,
   VENUS_ORBIT_CONFIG,
 } from './orbitalMechanics';
 
@@ -28,10 +30,12 @@ function measureOrbitRadiusBounds(config: OrbitConfig): { min: number; max: numb
   return { min, max };
 }
 
-test('6-planet solar system orbits are strictly ordered and non-overlapping from Sun to Ringed Saturn', () => {
+test('8-planet solar system orbits are strictly ordered and non-overlapping from Sun to Neptune', () => {
   const sunRadius = 2.05;
   const jupiterRadius = 2.15;
   const saturnRingOuter = 4.35;
+  const uranusRingOuter = 2.45;
+  const neptuneRadius = 1.32;
 
   const mercury = measureOrbitRadiusBounds(MERCURY_ORBIT_CONFIG);
   const venus = measureOrbitRadiusBounds(VENUS_ORBIT_CONFIG);
@@ -39,6 +43,8 @@ test('6-planet solar system orbits are strictly ordered and non-overlapping from
   const mars = measureOrbitRadiusBounds(MARS_ORBIT_CONFIG);
   const jupiter = measureOrbitRadiusBounds(JUPITER_ORBIT_CONFIG);
   const saturn = measureOrbitRadiusBounds(SATURN_ORBIT_CONFIG);
+  const uranus = measureOrbitRadiusBounds(URANUS_ORBIT_CONFIG);
+  const neptune = measureOrbitRadiusBounds(NEPTUNE_ORBIT_CONFIG);
 
   assert.ok(mercury.min > sunRadius + 1.5, `Mercury too close to Sun: ${mercury.min}`);
   assert.ok(venus.min > mercury.max + 1.5, `Venus overlaps Mercury: ${venus.min} vs ${mercury.max}`);
@@ -51,21 +57,31 @@ test('6-planet solar system orbits are strictly ordered and non-overlapping from
     `Mars overlaps Earth+Moon`,
   );
   assert.ok(
-    jupiter.min - jupiterRadius > mars.max + 14.0,
+    jupiter.min - jupiterRadius > mars.max + 28.0,
     `Jupiter should sit widely beyond Mars: ${jupiter.min - jupiterRadius} vs ${mars.max}`,
   );
   assert.ok(
-    saturn.min - saturnRingOuter > jupiter.max + jupiterRadius + 8.5,
+    saturn.min - saturnRingOuter > jupiter.max + jupiterRadius + 12.0,
     `Saturn should sit widely beyond Jupiter: ${saturn.min - saturnRingOuter} vs ${jupiter.max + jupiterRadius}`,
+  );
+  assert.ok(
+    uranus.min - uranusRingOuter > saturn.max + saturnRingOuter + 10.0,
+    `Uranus should sit widely beyond Saturn: ${uranus.min - uranusRingOuter} vs ${saturn.max + saturnRingOuter}`,
+  );
+  assert.ok(
+    neptune.min - neptuneRadius > uranus.max + uranusRingOuter + 10.0,
+    `Neptune should sit widely beyond Uranus: ${neptune.min - neptuneRadius} vs ${uranus.max + uranusRingOuter}`,
   );
 });
 
-test('Keplerian orbital speeds decrease monotonically from Mercury out to Saturn', () => {
+test('Keplerian orbital speeds decrease monotonically from Mercury out to Neptune', () => {
   assert.ok(MERCURY_ORBIT_CONFIG.baseAngularSpeed > VENUS_ORBIT_CONFIG.baseAngularSpeed);
   assert.ok(VENUS_ORBIT_CONFIG.baseAngularSpeed > EARTH_ORBIT_CONFIG.baseAngularSpeed);
   assert.ok(EARTH_ORBIT_CONFIG.baseAngularSpeed > MARS_ORBIT_CONFIG.baseAngularSpeed);
   assert.ok(MARS_ORBIT_CONFIG.baseAngularSpeed > JUPITER_ORBIT_CONFIG.baseAngularSpeed);
   assert.ok(JUPITER_ORBIT_CONFIG.baseAngularSpeed > SATURN_ORBIT_CONFIG.baseAngularSpeed);
+  assert.ok(SATURN_ORBIT_CONFIG.baseAngularSpeed > URANUS_ORBIT_CONFIG.baseAngularSpeed);
+  assert.ok(URANUS_ORBIT_CONFIG.baseAngularSpeed > NEPTUNE_ORBIT_CONFIG.baseAngularSpeed);
 });
 
 test('computeSunDirectionFromPosition always yields a unit vector pointing directly from any planet to the Sun', () => {
@@ -76,6 +92,8 @@ test('computeSunDirectionFromPosition always yields a unit vector pointing direc
     MARS_ORBIT_CONFIG,
     JUPITER_ORBIT_CONFIG,
     SATURN_ORBIT_CONFIG,
+    URANUS_ORBIT_CONFIG,
+    NEPTUNE_ORBIT_CONFIG,
   ]) {
     for (const angle of [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5]) {
       const pos = evaluateOrbitPosition(angle, config);

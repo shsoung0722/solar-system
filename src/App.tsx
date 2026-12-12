@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CelestialHoverCard } from './components/CelestialHoverCard';
 import { ControlPanel } from './components/ControlPanel';
 import { VisualScene } from './components/VisualScene';
+import { CelestialBodyId, HoverAnchorState } from './config/celestialBodies';
 import {
   clampFlowSpeed,
   clampOrbitSpeed,
@@ -26,6 +28,95 @@ export default function App() {
   });
 
   const [uiHidden, setUiHidden] = useState(false);
+  const [activeBodyId, setActiveBodyId] = useState<CelestialBodyId | null>(null);
+  const [pinnedBodyId, setPinnedBodyId] = useState<CelestialBodyId | null>(null);
+
+  const hoverAnchorRef = useRef<HoverAnchorState>({
+    screenX: 0,
+    screenY: 0,
+    screenRadius: 20,
+    visible: false,
+  });
+  const isCardHoveredRef = useRef(false);
+  const hoveredBodyRef = useRef<CelestialBodyId | null>(null);
+  const pinnedBodyRef = useRef<CelestialBodyId | null>(null);
+  pinnedBodyRef.current = pinnedBodyId;
+  const closeTimerRef = useRef<number | null>(null);
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleClose = useCallback(() => {
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      if (
+        !isCardHoveredRef.current &&
+        hoveredBodyRef.current === null &&
+        pinnedBodyRef.current === null
+      ) {
+        setActiveBodyId(null);
+      }
+    }, 240);
+  }, [clearCloseTimer]);
+
+  const handleBodyHoverChange = useCallback(
+    (bodyId: CelestialBodyId | null) => {
+      hoveredBodyRef.current = bodyId;
+      if (pinnedBodyRef.current !== null) return;
+      if (bodyId) {
+        clearCloseTimer();
+        setActiveBodyId(bodyId);
+      } else if (!isCardHoveredRef.current) {
+        scheduleClose();
+      }
+    },
+    [clearCloseTimer, scheduleClose],
+  );
+
+  const handleCardPointerEnter = useCallback(() => {
+    isCardHoveredRef.current = true;
+    clearCloseTimer();
+  }, [clearCloseTimer]);
+
+  const handleCardPointerLeave = useCallback(() => {
+    isCardHoveredRef.current = false;
+    if (pinnedBodyRef.current === null && hoveredBodyRef.current === null) {
+      scheduleClose();
+    }
+  }, [scheduleClose]);
+
+  const handlePinCard = useCallback(
+    (bodyId: CelestialBodyId) => {
+      clearCloseTimer();
+      setActiveBodyId(bodyId);
+      setPinnedBodyId(bodyId);
+    },
+    [clearCloseTimer],
+  );
+
+  const handleUnpinCard = useCallback(() => {
+    clearCloseTimer();
+    isCardHoveredRef.current = false;
+    setPinnedBodyId(null);
+    setActiveBodyId(null);
+  }, [clearCloseTimer]);
+
+  const handleCanvasDragStart = useCallback(() => {
+    if (pinnedBodyRef.current !== null) return;
+    hoveredBodyRef.current = null;
+    isCardHoveredRef.current = false;
+    clearCloseTimer();
+    setActiveBodyId(null);
+  }, [clearCloseTimer]);
+
+  useEffect(() => {
+    return () => clearCloseTimer();
+  }, [clearCloseTimer]);
 
   const handleThemeChange = useCallback((theme: ThemeId) => {
     setSettings((prev) => ({ ...prev, theme }));
@@ -77,7 +168,26 @@ export default function App() {
       data-theme={settings.theme}
     >
       {/* Full-screen Interactive 3D Canvas */}
-      <VisualScene settings={settings} isSoftwareGl={isSoftwareGl} />
+      <VisualScene
+        settings={settings}
+        isSoftwareGl={isSoftwareGl}
+        activeBodyId={activeBodyId}
+        hoverAnchorRef={hoverAnchorRef}
+        onBodyHoverChange={handleBodyHoverChange}
+        onCanvasDragStart={handleCanvasDragStart}
+      />
+
+      {/* Zoom-Invariant Exhibition-Grade Celestial Card */}
+      <CelestialHoverCard
+        activeBodyId={activeBodyId}
+        pinnedBodyId={pinnedBodyId}
+        anchorRef={hoverAnchorRef}
+        uiHidden={uiHidden}
+        onCardPointerEnter={handleCardPointerEnter}
+        onCardPointerLeave={handleCardPointerLeave}
+        onPinCard={handlePinCard}
+        onUnpinCard={handleUnpinCard}
+      />
 
       {/* Minimalist Top-Left Artwork Title */}
       <header
@@ -106,6 +216,10 @@ export default function App() {
           ·
         </span>
         <span>커서 위치 확대</span>
+        <span className="mx-2 text-slate-600" aria-hidden="true">
+          ·
+        </span>
+        <span>행성 호버 정보</span>
         <span className="mx-2 text-slate-600" aria-hidden="true">
           ·
         </span>

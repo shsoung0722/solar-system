@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import {
@@ -11,6 +11,7 @@ import { BlendFunction } from 'postprocessing';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import { CelestialBodyId, HoverAnchorState } from '../config/celestialBodies';
 import { getThemeConfig } from '../config/themes';
 import { SceneSettings, ThemeId } from '../types/scene';
 import { SolarSystem } from './SolarSystem';
@@ -19,6 +20,10 @@ import { GalaxyParticles } from './GalaxyParticles';
 interface VisualSceneProps {
   settings: SceneSettings;
   isSoftwareGl: boolean;
+  activeBodyId: CelestialBodyId | null;
+  hoverAnchorRef: MutableRefObject<HoverAnchorState>;
+  onBodyHoverChange: (bodyId: CelestialBodyId | null) => void;
+  onCanvasDragStart: () => void;
 }
 
 const _keyColor = new THREE.Color();
@@ -252,8 +257,8 @@ function SolarOrbitControls({ isSoftwareGl }: { isSoftwareGl: boolean }) {
       recenteringRef.current = false;
     };
     const clampTargetRadius = () => {
-      if (controls.target.lengthSq() > 85 * 85) {
-        controls.target.setLength(85);
+      if (controls.target.lengthSq() > 145 * 145) {
+        controls.target.setLength(145);
       }
     };
     const onDoubleClick = () => {
@@ -311,7 +316,14 @@ function SolarOrbitControls({ isSoftwareGl }: { isSoftwareGl: boolean }) {
   );
 }
 
-export function VisualScene({ settings, isSoftwareGl }: VisualSceneProps) {
+export function VisualScene({
+  settings,
+  isSoftwareGl,
+  activeBodyId,
+  hoverAnchorRef,
+  onBodyHoverChange,
+  onCanvasDragStart,
+}: VisualSceneProps) {
   const [contextLost, setContextLost] = useState(false);
 
   return (
@@ -367,6 +379,10 @@ export function VisualScene({ settings, isSoftwareGl }: VisualSceneProps) {
           <SolarSystem
             theme={settings.theme}
             orbitSpeed={settings.orbitSpeed}
+            activeBodyId={activeBodyId}
+            hoverAnchorRef={hoverAnchorRef}
+            onBodyHoverChange={onBodyHoverChange}
+            onCanvasDragStart={onCanvasDragStart}
           />
           <GalaxyParticles
             theme={settings.theme}

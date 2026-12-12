@@ -301,3 +301,187 @@ void main() {
   #include <colorspace_fragment>
 }
 `;
+
+/**
+ * Uranus: serene aquamarine-cyan methane ice giant with delicate pale polar hood,
+ * whisper-soft banded haze, and crisp icy atmospheric rim scatter.
+ */
+export const uranusFragmentShader = /* glsl */ `
+uniform vec3 uSunDir;
+uniform float uTime;
+
+varying vec3 vLocalPos;
+varying vec3 vWorldNormal;
+varying vec3 vWorldPosition;
+
+${gasNoiseChunk}
+
+void main() {
+  vec3 N = normalize(vWorldNormal);
+  vec3 V = normalize(cameraPosition - vWorldPosition);
+  vec3 L = normalize(uSunDir);
+
+  float lat = vLocalPos.y;
+  float lon = atan(vLocalPos.z, vLocalPos.x);
+
+  float drift = sin(lat * 8.0) * 0.14 + uTime * 0.018;
+  vec3 flowCoord = vec3(
+    cos(lon + drift) * 2.1,
+    lat * 6.0,
+    sin(lon + drift) * 2.1
+  );
+
+  float haze = fbm4(flowCoord);
+  float fine = fbm4(flowCoord * 2.3 + vec3(0.0, uTime * 0.012, 0.0));
+  float warpedLat = lat + (haze - 0.5) * 0.08;
+
+  // Subtle icy aquamarine zonal strata + bright misty polar collar
+  float softBand = 0.5 + 0.5 * sin(warpedLat * 13.0);
+  float midBand = 0.5 + 0.5 * cos(warpedLat * 6.5 - 0.4);
+
+  vec3 deepCyan = vec3(0.35, 0.72, 0.80);
+  vec3 paleAqua = vec3(0.56, 0.87, 0.92);
+  vec3 polarMist = vec3(0.76, 0.94, 0.97);
+
+  vec3 albedo = mix(deepCyan, paleAqua, smoothstep(0.2, 0.85, softBand * 0.55 + midBand * 0.45));
+  albedo = mix(albedo, polarMist, smoothstep(0.58, 0.94, abs(lat) + (fine - 0.5) * 0.06) * 0.55);
+  albedo *= (0.94 + 0.10 * fine);
+
+  float NdotL = dot(N, L);
+  float directLit = max(NdotL, 0.0);
+  float wrapLit = max((NdotL + 0.16) / 1.16, 0.0);
+  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+
+  vec3 dayColor = albedo * (0.06 + pow(wrapLit, 0.92) * 1.18);
+  vec3 scatterRim = vec3(0.55, 0.92, 0.98) * fresnel * (0.14 + directLit * 0.62);
+  vec3 nightAmbient = albedo * 0.04;
+
+  vec3 color = dayColor + scatterRim + nightAmbient * (1.0 - directLit);
+  gl_FragColor = vec4(color, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/**
+ * Uranus faint dusty-icy rings: slender translucent ringlets with bright narrow Epsilon outer band.
+ */
+export const uranusRingFragmentShader = /* glsl */ `
+uniform vec3 uSunDir;
+uniform vec3 uPlanetCenter;
+uniform float uPlanetRadius;
+uniform float uRingInner;
+uniform float uRingOuter;
+
+varying vec3 vLocalPos;
+varying vec3 vWorldPosition;
+
+void main() {
+  float r = length(vLocalPos.xy);
+  float rNorm = clamp((r - uRingInner) / (uRingOuter - uRingInner), 0.0, 1.0);
+
+  float innerSoft = smoothstep(0.0, 0.08, rNorm);
+  float outerSoft = 1.0 - smoothstep(0.94, 1.0, rNorm);
+
+  // Subtle inner ringlets (6, 5, 4, alpha, beta, eta, gamma, delta) + brighter outer Epsilon ring
+  float innerBands = (0.5 + 0.5 * sin(rNorm * 58.0)) * (1.0 - smoothstep(0.62, 0.72, rNorm)) * 0.24;
+  float epsilonRing = smoothstep(0.79, 0.84, rNorm) * (1.0 - smoothstep(0.90, 0.95, rNorm)) * 0.56;
+  float dustSheet = 0.06 * sin(rNorm * 3.14159265);
+
+  float density = clamp((innerBands + epsilonRing + dustSheet) * innerSoft * outerSoft, 0.0, 0.62);
+  if (density < 0.015) discard;
+
+  vec3 ringAlbedo = mix(vec3(0.46, 0.66, 0.74), vec3(0.76, 0.92, 0.97), smoothstep(0.65, 0.88, rNorm));
+
+  vec3 L = normalize(uSunDir);
+  vec3 rel = vWorldPosition - uPlanetCenter;
+  float projAlongSun = dot(rel, L);
+  float planetShadow = 0.0;
+  if (projAlongSun < 0.0) {
+    vec3 perp = rel - L * projAlongSun;
+    float perpDist = length(perp);
+    planetShadow = 1.0 - smoothstep(uPlanetRadius * 0.94, uPlanetRadius * 1.04, perpDist);
+  }
+
+  vec3 litColor = ringAlbedo * (0.06 + (1.0 - planetShadow * 0.90) * 1.12);
+  gl_FragColor = vec4(litColor, density);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/**
+ * Neptune: deep cobalt-sapphire ice giant with supersonic zonal winds,
+ * luminous white methane cirrus streaks, and the iconic Great Dark Spot.
+ */
+export const neptuneFragmentShader = /* glsl */ `
+uniform vec3 uSunDir;
+uniform float uTime;
+
+varying vec3 vLocalPos;
+varying vec3 vWorldNormal;
+varying vec3 vWorldPosition;
+
+${gasNoiseChunk}
+
+void main() {
+  vec3 N = normalize(vWorldNormal);
+  vec3 V = normalize(cameraPosition - vWorldPosition);
+  vec3 L = normalize(uSunDir);
+
+  float lat = vLocalPos.y;
+  float lon = atan(vLocalPos.z, vLocalPos.x);
+
+  // Fast zonal wind shear across deep methane bands
+  float windShear = sin(lat * 11.0) * 0.24 - uTime * 0.032;
+  vec3 flowCoord = vec3(
+    cos(lon + windShear) * 2.6,
+    lat * 7.8,
+    sin(lon + windShear) * 2.6
+  );
+
+  float turb = fbm4(flowCoord + vec3(fbm4(flowCoord * 1.3), 0.0, 0.0) * 0.62);
+  float streaks = fbm4(vec3(cos(lon * 2.0 + windShear) * 3.8, lat * 18.0, sin(lon * 2.0 + windShear) * 3.8));
+  float warpedLat = lat + (turb - 0.5) * 0.11;
+
+  float band1 = 0.5 + 0.5 * sin(warpedLat * 16.0);
+  float band2 = 0.5 + 0.5 * cos(warpedLat * 8.0 + 0.5);
+  float bandMix = smoothstep(0.18, 0.84, band1 * 0.6 + band2 * 0.4);
+
+  vec3 abyssBlue = vec3(0.08, 0.20, 0.56);
+  vec3 cobaltBlue = vec3(0.16, 0.38, 0.82);
+  vec3 azureBand = vec3(0.28, 0.56, 0.94);
+
+  vec3 albedo = mix(abyssBlue, cobaltBlue, smoothstep(0.15, 0.65, bandMix));
+  albedo = mix(albedo, azureBand, smoothstep(0.55, 0.95, bandMix) * 0.72);
+
+  // Great Dark Spot anticyclonic storm in southern mid-latitudes
+  float dLon = mod(lon - 0.95 + 3.14159265, 6.2831853) - 3.14159265;
+  vec2 gdsDelta = vec2(dLon / 0.34, (lat + 0.30) / 0.15);
+  float gdsDist = length(gdsDelta);
+  float gdsCore = 1.0 - smoothstep(0.42, 0.95, gdsDist);
+  float gdsCompanion = smoothstep(0.70, 0.95, gdsDist) * (1.0 - smoothstep(0.95, 1.28, gdsDist)) * smoothstep(-0.1, 0.5, -gdsDelta.y);
+
+  albedo = mix(albedo, vec3(0.04, 0.10, 0.34), gdsCore * 0.85);
+  albedo = mix(albedo, vec3(0.78, 0.90, 1.0), gdsCompanion * 0.68);
+
+  // High-altitude bright white methane cirrus streaks
+  float cirrus = smoothstep(0.70, 0.88, streaks) * (1.0 - smoothstep(0.55, 0.92, abs(lat)));
+  albedo = mix(albedo, vec3(0.76, 0.89, 1.0), cirrus * 0.58);
+
+  float NdotL = dot(N, L);
+  float directLit = max(NdotL, 0.0);
+  float wrapLit = max((NdotL + 0.14) / 1.14, 0.0);
+  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+
+  vec3 dayColor = albedo * (0.055 + pow(wrapLit, 0.92) * 1.24);
+  vec3 scatterRim = vec3(0.32, 0.66, 1.0) * fresnel * (0.16 + directLit * 0.72);
+  vec3 nightAmbient = albedo * 0.04;
+
+  vec3 color = dayColor + scatterRim + nightAmbient * (1.0 - directLit);
+  gl_FragColor = vec4(color, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+

@@ -1,6 +1,7 @@
 import { MutableRefObject, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { RegisterBodyFn } from '../config/celestialBodies';
 import { getThemeConfig } from '../config/themes';
 import {
   earthAtmosphereFragmentShader,
@@ -35,6 +36,7 @@ interface EarthGlobeProps {
   theme: ThemeId;
   flowSpeed: number;
   orbitAngleRef: MutableRefObject<number>;
+  onRegisterBody?: RegisterBodyFn;
 }
 
 const HIGH_RES_EARTH_ASSETS = {
@@ -111,6 +113,7 @@ export function EarthGlobe({
   theme,
   flowSpeed,
   orbitAngleRef,
+  onRegisterBody,
 }: EarthGlobeProps) {
   const { gl, invalidate } = useThree();
   const orbitGroupRef = useRef<THREE.Group>(null);
@@ -122,6 +125,20 @@ export function EarthGlobe({
   const moonMeshRef = useRef<THREE.Mesh>(null);
   const moonAngleRef = useRef<number>(MOON_ORBIT_CONFIG.initialAngle);
   const simTimeRef = useRef(0);
+
+  useEffect(() => {
+    if (!onRegisterBody) return;
+    if (orbitGroupRef.current) {
+      onRegisterBody('earth', orbitGroupRef.current, 1.0);
+    }
+    if (moonMeshRef.current) {
+      onRegisterBody('moon', moonMeshRef.current, 0.26);
+    }
+    return () => {
+      onRegisterBody('earth', null, 1.0);
+      onRegisterBody('moon', null, 0.26);
+    };
+  }, [onRegisterBody]);
 
   const initialTheme = useMemo(() => getThemeConfig('aurora'), []);
   const initialTint = THEME_EARTH_TINTS.aurora;

@@ -21,9 +21,10 @@ export interface Vec3Tuple {
 }
 
 /**
- * Six-Planet Solar System Keplerian orbital parameters around the Sun at (0,0,0):
+ * Eight-Planet Solar System Keplerian orbital parameters around the Sun at (0,0,0):
  * Sun (r=2.05) -> Mercury (4.65) -> Venus (7.6) -> Earth + Moon (11.4)
- * -> Mars (15.8) -> Jupiter (21.8) -> Ringed Saturn (30.4)
+ * -> Mars (15.8) -> Jupiter (52.0) -> Ringed Saturn (78.0)
+ * -> Tilted Ringed Uranus (106.0) -> Deep-Blue Neptune (134.0)
  */
 export const MERCURY_ORBIT_CONFIG: OrbitConfig = {
   semiMajorAxis: 4.65,
@@ -62,9 +63,9 @@ export const MARS_ORBIT_CONFIG: OrbitConfig = {
 };
 
 export const JUPITER_ORBIT_CONFIG: OrbitConfig = {
-  semiMajorAxis: 36.5,
-  semiMinorAxis: 34.2,
-  focalOffsetX: -1.1,
+  semiMajorAxis: 52.0,
+  semiMinorAxis: 48.8,
+  focalOffsetX: -1.6,
   inclinationRad: -0.045,
   // Wide outer-left arc far beyond the inner rocky zone
   initialAngle: 3.46,
@@ -72,13 +73,33 @@ export const JUPITER_ORBIT_CONFIG: OrbitConfig = {
 };
 
 export const SATURN_ORBIT_CONFIG: OrbitConfig = {
-  semiMajorAxis: 56.5,
-  semiMinorAxis: 53.0,
-  focalOffsetX: -1.8,
+  semiMajorAxis: 78.0,
+  semiMinorAxis: 73.2,
+  focalOffsetX: -2.4,
   inclinationRad: 0.055,
-  // Grand outermost upper-right sweep clear of bottom-right control panel
+  // Grand outer upper-right sweep clear of bottom-right control panel
   initialAngle: -0.5,
   baseAngularSpeed: 0.024,
+};
+
+export const URANUS_ORBIT_CONFIG: OrbitConfig = {
+  semiMajorAxis: 106.0,
+  semiMinorAxis: 99.8,
+  focalOffsetX: -3.2,
+  inclinationRad: -0.032,
+  // Distant icy aquamarine orbit on the lower-left outer arc
+  initialAngle: 2.18,
+  baseAngularSpeed: 0.015,
+};
+
+export const NEPTUNE_ORBIT_CONFIG: OrbitConfig = {
+  semiMajorAxis: 134.0,
+  semiMinorAxis: 127.5,
+  focalOffsetX: -2.6,
+  inclinationRad: 0.048,
+  // Outermost sapphire ice-giant frontier on the upper-left arc
+  initialAngle: -1.92,
+  baseAngularSpeed: 0.01,
 };
 
 export const MOON_ORBIT_CONFIG: MoonOrbitConfig = {
