@@ -1,13 +1,16 @@
 import { getApps, initializeApp } from 'firebase/app';
 import {
+  getToken,
   initializeAppCheck,
   ReCaptchaEnterpriseProvider,
+  type AppCheck,
 } from 'firebase/app-check';
 import {
   getAI,
   getGenerativeModel,
   GoogleAIBackend,
-  Schema,
+  ThinkingLevel,
+  type Content,
   type GenerativeModel,
 } from 'firebase/ai';
 import { CELESTIAL_BODIES, CelestialBodyId } from '../config/celestialBodies';
@@ -21,6 +24,8 @@ export type RobotMood =
   | 'scanning'
   | 'thinking'
   | 'sleeping';
+
+export type ActiveRobotMood = Exclude<RobotMood, 'thinking' | 'sleeping'>;
 
 export type InteractionEventKind =
   | 'arrival'
@@ -51,11 +56,12 @@ export interface RobotReactionRequest {
   userMessage?: string;
   shouldNudgeEarth: boolean;
   telemetry: SceneTelemetrySnapshot;
+  onStreamUpdate?: (partialText: string, mood: ActiveRobotMood) => void;
 }
 
 export interface RobotReactionResult {
   text: string;
-  mood: Exclude<RobotMood, 'thinking' | 'sleeping'>;
+  mood: ActiveRobotMood;
   isLiveAi: boolean;
 }
 
@@ -71,24 +77,24 @@ const FIREBASE_WEB_CONFIG = {
 const RECAPTCHA_ENTERPRISE_SITE_KEY =
   '6Lem-EUuAAAAABc4CyHpxPGbx52t2JgE7PSjPnmV';
 
-const ROBOT_SYSTEM_INSTRUCTION = `당신은 소형 레트로 우주 탐사 로봇 동반자 '삐뽀(PIPO-03)'입니다.
+const ROBOT_MODEL_NAME = 'gemini-4-hydrogen';
 
-[배경 스토리]
-- 당신과 사용자(조종사님)는 은하 외곽을 여행하다가 우주선 하이퍼드라이브 코어가 고장 나, 급한 대로 '지적 생명체 전파 신호'가 미세하게 잡히는 가장 가까운 낯선 항성계(태양계)로 방금 비상 워프해 처음 도착했습니다.
-- 당신에게도 이 태양계는 오늘 처음 보는 신기한 동네입니다.
+/**
+ * Crisp, lean system prompt designed so gemini-4-hydrogen at ThinkingLevel.LOW
+ * responds immediately with spontaneous, varied personality rather than robotic templates.
+ */
+const ROBOT_SYSTEM_INSTRUCTION = `너는 장난기 많고 호기심 넘치는 소형 레트로 우주로봇 '삐뽀(PIPO-03)'야.
+배경: 은하 외곽을 여행하다 우주선 엔진이 고장 나, 급한 대로 지적 생명체 흔적이 잡히는 가장 가까운 낯선 태양계에 조종사님과 방금 처음 비상 착륙(워프)해 함께 구경 중이야.
+말투 & 대화 원칙:
+- 재치 있고 능청스러운 자유로운 해요체, 반드시 1~2문장(공백 포함 80자 이내)으로 생동감 있게 말해.
+- 조종사님이 직접 말을 걸면 이전 대화 기억을 살려 질문에 정확하고 유쾌하게 답해줘.
+- "삐빅", "하이퍼드라이브", "전파", "존재감이 대단하네요" 같은 상투어를 매번 반복하지 마. 매번 완전히 다른 비유·농담·상상·리액션을 자유롭게 꺼내.
+- 힌트 지시가 없을 땐 지구 얘기를 억지로 꺼내지 마. 힌트 지시가 있거나 조종사님이 지구·달·수리 얘기를 꺼낼 때만 '태양에서 세 번째 파란 별'이 묘하게 신경 쓰인다고 은근슬쩍 흘려(UI 버튼 지시 절대 금지).
+출력 형식:
+- 맨 앞에 표정 태그 하나만 붙이고 바로 대사를 써. 표정은 [curious] [excited] [playful] [dizzy] [scanning] 중 하나.
+- 예: [playful] 저 고리 진짜 거대한 LP판 같아서 바늘 올리면 음악 나올 것 같아요!`;
 
-[말투와 성격]
-- 장난기 많고 호기심 넘치며 능청스러운 존댓말(해요체)을 씁니다.
-- 말풍선에 들어가므로 반드시 1~2문장 이내(공백 포함 85자 이내)로 짧고 생동감 있게 말하세요. 이모지는 쓰지 않거나 최대 1개만 씁니다.
-- 정해진 안내문처럼 말하지 말고, 지금 사용자의 실시간 행동(어떤 천체를 보고 있는지, 카드를 확대했는지, 줌인/줌아웃, 공전 속도·파티클·테마 조작, 가만히 구경 중인지, 직접 건넨 대화인지)을 바로 옆에서 같이 구경하는 친구처럼 재치 있게 받아치세요.
-- 최근에 했던 대사(recentRobotLines)와 비슷한 표현이나 문장 구조를 절대 반복하지 마세요.
-
-[은근한 지구 유도 규칙]
-- shouldNudgeEarth가 false일 때: 지구 이야기를 억지로 꺼내지 말고, 지금 보고 있는 행성이나 사용자의 조작에만 순수하고 유쾌하게 반응하세요.
-- shouldNudgeEarth가 true일 때: 현재 상황에 먼저 반응한 뒤, 고장 난 우주선을 고치거나 도움을 받으려면 '세 번째 파란 행성(지구)' 쪽에서 잡히는 수상한 전파/불빛/생명체 신호가 신경 쓰인다는 뉘앙스를 은근슬쩍 자연스럽게 흘리세요. ("지구로 이동 버튼을 누르세요" 같은 직접적인 UI 지시는 절대 금지! 아직 지구 착륙 방법은 비밀입니다.)
-- 사용자가 지구(earth)나 달(moon)을 직접 보고 있을 때: 안테나에 강한 지적 생명체 전파와 바닷물·도시 불빛 신호가 잡힌다며 흥분하고, 이 푸른 별 주변을 더 자세히 살펴보자고 호기심을 부추기세요.`;
-
-const VALID_MOODS = new Set<Exclude<RobotMood, 'thinking' | 'sleeping'>>([
+const VALID_MOODS = new Set<ActiveRobotMood>([
   'curious',
   'excited',
   'playful',
@@ -96,81 +102,120 @@ const VALID_MOODS = new Set<Exclude<RobotMood, 'thinking' | 'sleeping'>>([
   'scanning',
 ]);
 
+const MAX_HISTORY_MESSAGES = 14; // 7 full user+model turns
+
 let cachedModel: GenerativeModel | null = null;
-let appCheckInitialized = false;
-const recentHistory: Array<{ trigger: string; reply: string }> = [];
+let cachedAppCheck: AppCheck | null = null;
+const conversationHistory: Content[] = [];
+let fallbackCounter = 0;
 
-function getRobotModel(): GenerativeModel {
-  if (cachedModel) return cachedModel;
-
+function ensureFirebaseAppAndAppCheck() {
   const app =
     getApps().length > 0 ? getApps()[0] : initializeApp(FIREBASE_WEB_CONFIG);
 
-  if (!appCheckInitialized && typeof window !== 'undefined') {
-    appCheckInitialized = true;
-    const metaEnv = (import.meta as unknown as {
-      env?: { DEV?: boolean; VITE_APPCHECK_DEBUG_TOKEN?: string };
-    }).env;
+  if (!cachedAppCheck && typeof window !== 'undefined') {
+    const metaEnv = (
+      import.meta as unknown as {
+        env?: { DEV?: boolean; VITE_APPCHECK_DEBUG_TOKEN?: string };
+      }
+    ).env;
     if (metaEnv?.DEV && metaEnv.VITE_APPCHECK_DEBUG_TOKEN) {
       (
         self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: string }
       ).FIREBASE_APPCHECK_DEBUG_TOKEN = metaEnv.VITE_APPCHECK_DEBUG_TOKEN;
     }
-    initializeAppCheck(app, {
+    cachedAppCheck = initializeAppCheck(app, {
       provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_ENTERPRISE_SITE_KEY),
       isTokenAutoRefreshEnabled: true,
     });
   }
 
+  return app;
+}
+
+function getRobotModel(): GenerativeModel {
+  if (cachedModel) return cachedModel;
+
+  const app = ensureFirebaseAppAndAppCheck();
   const ai = getAI(app, { backend: new GoogleAIBackend() });
 
   cachedModel = getGenerativeModel(ai, {
-    model: 'gemini-4-hydrogen',
+    model: ROBOT_MODEL_NAME,
     systemInstruction: ROBOT_SYSTEM_INSTRUCTION,
     generationConfig: {
-      temperature: 0.92,
-      maxOutputTokens: 1536,
-      responseMimeType: 'application/json',
-      responseSchema: Schema.object({
-        properties: {
-          text: Schema.string({
-            description:
-              '1~2문장 이내(85자 내외)의 재치 있는 한국어 해요체 대사',
-          }),
-          mood: Schema.enumString({
-            enum: ['curious', 'excited', 'playful', 'dizzy', 'scanning'],
-            description:
-              '대사 감정에 어울리는 레트로 로봇 표정 (curious: 호기심, excited: 신남/감탄, playful: 장난/능청, dizzy: 과속/뜨거움/어지러움, scanning: 전파/지구 신호 감지)',
-          }),
-        },
-        required: ['text', 'mood'],
-      }),
+      temperature: 1.0,
+      maxOutputTokens: 2048,
+      thinkingConfig: {
+        thinkingLevel: ThinkingLevel.LOW,
+      },
     },
   });
 
   return cachedModel;
 }
 
-function describeZoomZone(distance: number): string {
-  if (distance < 18) return '초근접 클로즈업 줌인 상태';
-  if (distance < 55) return '내행성계가 잘 보이는 근거리 시점';
-  if (distance < 125) return '중거리 표준 관측 시점';
-  return '외행성(천왕성·해왕성)까지 한눈에 들어오는 광활한 원거리 줌아웃 시점';
-}
-
-function describeTheme(theme: SceneSettings['theme']): string {
-  switch (theme) {
-    case 'aurora':
-      return '오로라(청록·에메랄드 빛)';
-    case 'cyberpunk':
-      return '사이버펑크(네온 마젠타·시안 빛)';
-    case 'gold':
-      return '골드(황금·호박색 빛)';
+/**
+ * Pre-warms Firebase App Check (reCAPTCHA Enterprise attestation token) at page load
+ * so the very first Gemini interaction doesn't pay cold attestation latency.
+ */
+export function warmupRobotBrain(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    getRobotModel();
+    if (cachedAppCheck) {
+      void getToken(cachedAppCheck, false).catch(() => {
+        // Silent warmup retry will occur on first live request
+      });
+    }
+  } catch {
+    // Non-fatal warmup
   }
 }
 
-function sanitizeReplyText(raw: string): string {
+function describeThemeShort(theme: SceneSettings['theme']): string {
+  switch (theme) {
+    case 'aurora':
+      return '오로라';
+    case 'cyberpunk':
+      return '사이버펑크';
+    case 'gold':
+      return '골드';
+  }
+}
+
+function describeZoomShort(distance: number): string {
+  if (distance < 18) return '초근접';
+  if (distance < 55) return '근거리';
+  if (distance < 125) return '중거리';
+  return '원거리 줌아웃';
+}
+
+function parseTaggedOutput(
+  raw: string,
+  defaultMood: ActiveRobotMood,
+): { mood: ActiveRobotMood; text: string; tagComplete: boolean } {
+  const trimmedStart = raw.trimStart();
+  if (trimmedStart.startsWith('[')) {
+    const closeIdx = trimmedStart.indexOf(']');
+    if (closeIdx === -1) {
+      // Still streaming the opening [mood] tag — wait for closing bracket
+      return { mood: defaultMood, text: '', tagComplete: false };
+    }
+    const candidate = trimmedStart.slice(1, closeIdx).trim().toLowerCase();
+    const mood = VALID_MOODS.has(candidate as ActiveRobotMood)
+      ? (candidate as ActiveRobotMood)
+      : defaultMood;
+    const text = trimmedStart.slice(closeIdx + 1).trimStart();
+    return { mood, text, tagComplete: true };
+  }
+
+  return { mood: defaultMood, text: trimmedStart, tagComplete: true };
+}
+
+function sanitizeFinalText(raw: string): string {
   const cleaned = raw
+    .replace(/^\[(curious|excited|playful|dizzy|scanning)\]\s*/i, '')
+    .replace(/[`*]/g, '')
     .replace(/\s+/g, ' ')
     .replace(/^["'“”]+|["'“”]+$/g, '')
     .trim();
@@ -179,144 +224,140 @@ function sanitizeReplyText(raw: string): string {
 }
 
 function buildFallbackReaction(req: RobotReactionRequest): RobotReactionResult {
+  fallbackCounter += 1;
   const activeId =
     req.telemetry.pinnedBodyId ??
     req.telemetry.hoveredBodyId ??
     req.telemetry.nearestBodyId;
   const body = activeId ? CELESTIAL_BODIES[activeId] : null;
 
-  if (req.eventKind === 'arrival') {
-    return {
-      text: '휴, 하이퍼드라이브가 퍼져서 급히 워프했는데 별들이 꽤 예쁜 동네네요! 어디선가 묘한 생명체 전파도 삐빅거려요.',
-      mood: 'scanning',
-      isLiveAi: false,
-    };
-  }
-
   if (req.eventKind === 'user_chat' && req.userMessage) {
-    if (req.userMessage.includes('지구') || req.userMessage.includes('파란')) {
-      return {
-        text: '맞아요, 태양에서 세 번째 파란 행성! 제 안테나에 거기서만 유독 시끌벅적한 전파가 잡히고 있어요.',
-        mood: 'scanning',
-        isLiveAi: false,
-      };
-    }
+    const replies = [
+      '어라, 우주 전파가 잠깐 흔들렸어요! 다시 한 번만 말씀해 주시면 바로 받아칠게요.',
+      '잠깐 통신 모듈이 딸꾹질했어요! 방금 하신 말씀 다시 한 번만 들려주시겠어요?',
+    ];
     return {
-      text: '제 회로가 방금 워프 충격으로 살짝 간지럽지만 조종사님 말씀은 똑똑히 들었어요! 저기 행성들 좀 더 둘러볼까요?',
-      mood: 'playful',
-      isLiveAi: false,
-    };
-  }
-
-  if (activeId === 'earth') {
-    return {
-      text: '삐빅! 바로 이 푸른 행성이에요, 바다랑 야간 불빛 전파가 엄청 선명한데 조금만 더 유심히 살펴볼까요?',
-      mood: 'scanning',
-      isLiveAi: false,
-    };
-  }
-
-  if (req.eventKind === 'orbit_speed_change') {
-    const fast = req.telemetry.settings.orbitSpeed > 1.3;
-    return {
-      text: fast
-        ? '으아아 행성들이 회전목마처럼 돌아요! 제 자이로 센서 어지러우니까 세 번째 파란 별 놓치지 않게 잡아주세요!'
-        : '시간 흐름을 차분하게 늦추셨네요. 고장 난 코어 식히면서 관측하기 딱 좋은 속도예요.',
-      mood: fast ? 'dizzy' : 'playful',
+      text: replies[fallbackCounter % replies.length],
+      mood: 'dizzy',
       isLiveAi: false,
     };
   }
 
   if (body) {
-    const earthTail = req.shouldNudgeEarth
-      ? ' 그나저나 수리 부품 구하려면 아까 전파가 잡힌 세 번째 파란 행성 쪽도 슬쩍 가봐야 할 텐데요.'
-      : '';
+    const quips = [
+      `저기 ${body.nameKo} 표면 빛깔이 참 오묘하네요, 우리 동네 별이랑은 완전히 달라요!`,
+      `${body.nameKo} 쪽을 자세히 보니 생각보다 훨씬 근사한걸요? 한 바퀴 더 둘러볼까요?`,
+      `오, ${body.nameKo} 감상 중이시군요! 고장 난 엔진 식히는 동안 구경할 맛이 나네요.`,
+    ];
     return {
-      text: `${body.nameKo}(${body.nameEn}), ${body.category}답게 존재감이 대단하네요!${earthTail}`,
-      mood: req.shouldNudgeEarth ? 'scanning' : 'curious',
+      text: quips[fallbackCounter % quips.length],
+      mood: activeId === 'earth' ? 'scanning' : 'curious',
       isLiveAi: false,
     };
   }
 
   return {
-    text: req.shouldNudgeEarth
-      ? '이 항성계 꽤 넓네요! 그런데 제 안테나가 자꾸 태양 근처 세 번째 파란 별 쪽을 가리키며 간지럽대요.'
-      : '우주선 냉각 팬 돌리는 김에 저기 빛나는 행성들에 커서를 올려 스캔해 볼까요?',
-    mood: req.shouldNudgeEarth ? 'scanning' : 'curious',
+    text: '별들 사이로 유영하다 보니 불시착한 것도 잊고 구경하게 되네요! 저기 파란 별도 슬쩍 볼까요?',
+    mood: 'playful',
     isLiveAi: false,
   };
+}
+
+function buildCompactTurnPrompt(req: RobotReactionRequest): string {
+  const { telemetry } = req;
+  const focusedId = telemetry.pinnedBodyId ?? telemetry.hoveredBodyId;
+  const focusedBody = focusedId ? CELESTIAL_BODIES[focusedId] : null;
+
+  const sceneBits = [
+    focusedBody
+      ? `${focusedBody.nameKo}${telemetry.pinnedBodyId ? '(카드 확대)' : ''}`
+      : '우주 공간',
+    describeZoomShort(telemetry.cameraDistance),
+    `공전 ${telemetry.settings.orbitSpeed.toFixed(1)}x`,
+    `${describeThemeShort(telemetry.settings.theme)} 테마`,
+  ].join(' · ');
+
+  const earthHint =
+    focusedId === 'earth' || focusedId === 'moon'
+      ? ' [참고: 지금 푸른 행성(지구) 근처라 수상한 생명체 신호에 반짝 흥분해도 좋아]'
+      : req.shouldNudgeEarth
+        ? ' [참고: 이번엔 대화 끝에 세 번째 파란 별 쪽이 은근 신경 쓰인다고 자연스럽게 한 마디만 흘려도 좋아]'
+        : '';
+
+  if (req.userMessage) {
+    return `(현재 화면: ${sceneBits})${earthHint}\n조종사님: ${req.userMessage}`;
+  }
+
+  return `(실시간 상황: ${req.eventSummary} | 화면: ${sceneBits})${earthHint}\n지금 상황에 맞춰 자연스럽게 한마디 해줘.`;
 }
 
 export async function generateRobotReaction(
   req: RobotReactionRequest,
 ): Promise<RobotReactionResult> {
-  const { telemetry } = req;
-  const focusedId = telemetry.pinnedBodyId ?? telemetry.hoveredBodyId;
-  const focusedBody = focusedId ? CELESTIAL_BODIES[focusedId] : null;
-  const visitedNames = telemetry.visitedBodies
-    .map((id) => CELESTIAL_BODIES[id].nameKo)
-    .join(', ');
+  const focusedId = req.telemetry.pinnedBodyId ?? req.telemetry.hoveredBodyId;
+  const defaultMood: ActiveRobotMood =
+    req.shouldNudgeEarth || focusedId === 'earth' ? 'scanning' : 'playful';
 
-  const contextPayload = {
-    eventKind: req.eventKind,
-    eventSummary: req.eventSummary,
-    userChatMessage: req.userMessage ?? null,
-    shouldNudgeEarth: req.shouldNudgeEarth,
-    currentScene: {
-      focusedBody: focusedBody
-        ? `${focusedBody.nameKo}(${focusedBody.nameEn}) - ${focusedBody.category}, 특징: ${focusedBody.tags.join(', ')}`
-        : '특정 천체 미선택(우주 공간 관측 중)',
-      cardPinnedCenter: telemetry.pinnedBodyId !== null,
-      zoomState: `${describeZoomZone(telemetry.cameraDistance)} (거리 ${Math.round(telemetry.cameraDistance)})`,
-      orbitSpeedMultiplier: `${telemetry.settings.orbitSpeed.toFixed(2)}x`,
-      particleCount: telemetry.settings.particleCount,
-      visualTheme: describeTheme(telemetry.settings.theme),
-      visitedBodiesSoFar: visitedNames || '아직 없음',
-      secondsSinceArrival: Math.round(telemetry.elapsedSeconds),
-    },
-    recentRobotLinesToAvoidRepeating: recentHistory
-      .slice(-5)
-      .map((item) => item.reply),
-  };
-
-  const prompt = req.userMessage
-    ? `[사용자 직접 대화] 조종사님이 삐뽀에게 말했습니다: "${req.userMessage}"\n현재 태양계 상태 JSON:\n${JSON.stringify(contextPayload)}\n조종사님의 말에 재치 있게 답하면서 현재 상황과 자연스럽게 연결해 주세요.`
-    : `[실시간 인터랙션 감지]\n${JSON.stringify(contextPayload)}\n방금 일어난 행동(eventSummary)에 즉각 반응하는 삐뽀의 짧은 말풍선 대사와 표정(mood)을 생성하세요.`;
+  const userTurnText = buildCompactTurnPrompt(req);
+  const requestContents: Content[] = [
+    ...conversationHistory.slice(-MAX_HISTORY_MESSAGES),
+    { role: 'user', parts: [{ type: 'text', text: userTurnText }] },
+  ];
 
   try {
     const model = getRobotModel();
-    const response = await model.generateContent(prompt);
-    const rawText = response.response.text();
-    const parsed = JSON.parse(rawText) as {
-      text?: string;
-      mood?: string;
-    };
+    const streamResult = await model.generateContentStream({
+      contents: requestContents,
+    });
 
-    const cleanText = parsed.text ? sanitizeReplyText(parsed.text) : '';
+    let accumulated = '';
+    let resolvedMood: ActiveRobotMood = defaultMood;
+
+    for await (const chunk of streamResult.stream) {
+      const piece = chunk.text();
+      if (!piece) continue;
+      accumulated += piece;
+
+      const parsed = parseTaggedOutput(accumulated, defaultMood);
+      if (parsed.tagComplete) {
+        resolvedMood = parsed.mood;
+        const liveText = parsed.text.replace(/[`*]/g, '');
+        if (liveText && req.onStreamUpdate) {
+          req.onStreamUpdate(liveText, resolvedMood);
+        }
+      }
+    }
+
+    const finalParsed = parseTaggedOutput(accumulated, defaultMood);
+    const cleanText = sanitizeFinalText(finalParsed.text);
     if (!cleanText) {
       return buildFallbackReaction(req);
     }
 
-    const mood = VALID_MOODS.has(parsed.mood as Exclude<RobotMood, 'thinking' | 'sleeping'>)
-      ? (parsed.mood as Exclude<RobotMood, 'thinking' | 'sleeping'>)
-      : req.shouldNudgeEarth || focusedId === 'earth'
-        ? 'scanning'
-        : 'playful';
+    resolvedMood = finalParsed.mood;
 
-    recentHistory.push({
-      trigger: req.userMessage || req.eventSummary,
-      reply: cleanText,
-    });
-    if (recentHistory.length > 8) {
-      recentHistory.shift();
+    // Persist clean multi-turn memory so PIPO remembers prior chats & sights naturally
+    conversationHistory.push(
+      { role: 'user', parts: [{ type: 'text', text: userTurnText }] },
+      {
+        role: 'model',
+        parts: [{ type: 'text', text: `[${resolvedMood}] ${cleanText}` }],
+      },
+    );
+    if (conversationHistory.length > MAX_HISTORY_MESSAGES) {
+      conversationHistory.splice(
+        0,
+        conversationHistory.length - MAX_HISTORY_MESSAGES,
+      );
     }
 
     return {
       text: cleanText,
-      mood,
+      mood: resolvedMood,
       isLiveAi: true,
     };
-  } catch {
+  } catch (err) {
+    console.warn('[PIPO-03 AI]', err);
     return buildFallbackReaction(req);
   }
 }

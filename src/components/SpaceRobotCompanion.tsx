@@ -18,6 +18,7 @@ import {
   InteractionEventKind,
   RobotMood,
   SceneTelemetrySnapshot,
+  warmupRobotBrain,
 } from '../services/spaceRobotBrain';
 import { SceneSettings } from '../types/scene';
 
@@ -48,8 +49,8 @@ interface SpaceRobotCompanionProps {
 
 const ROBOT_WIDTH = 72;
 const ROBOT_HEIGHT = 82;
-const AUTO_COOLDOWN_MS = 7200;
-const IDLE_CHATTER_MS = 21000;
+const AUTO_COOLDOWN_MS = 6500;
+const IDLE_CHATTER_MS = 22000;
 
 function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
@@ -496,15 +497,17 @@ export function SpaceRobotCompanion({
 }: SpaceRobotCompanionProps) {
   const themeCfg = getThemeConfig(settings.theme);
 
-  const [mood, setMood] = useState<RobotMood>('scanning');
+  const [mood, setMood] = useState<RobotMood>('curious');
   const [speechText, setSpeechText] = useState<string>(
-    '휴, 하이퍼드라이브가 고장 나서 급히 비상 워프했는데 꽤 예쁜 항성계네요! 어디선가 묘한 생명체 전파도 삐빅거려요.',
+    '우주선 엔진이 잠깐 멈춰서 낯선 태양계에 불시착했어요… 주변 별들부터 스캔해 볼까요?',
   );
   const [bubbleVisible, setBubbleVisible] = useState(true);
   const [isSleeping, setIsSleeping] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [isSendingChat, setIsSendingChat] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [isLiveAi, setIsLiveAi] = useState<boolean | null>(null);
   const [bubbleSide, setBubbleSide] = useState<'right' | 'left'>('right');
   const [isBlinking, setIsBlinking] = useState(false);
 
@@ -655,6 +658,7 @@ export function SpaceRobotCompanion({
       options: { userMessage?: string; forceImmediate?: boolean } = {},
     ) => {
       if (isSleepingRef.current && !options.forceImmediate) return;
+      if (!options.forceImmediate && isChatOpenRef.current) return;
 
       const now = performance.now();
       if (
@@ -674,10 +678,11 @@ export function SpaceRobotCompanion({
         focused === 'earth' ||
         focused === 'moon' ||
         kind === 'idle_wander' ||
-        reactionCountRef.current % 3 === 0;
+        reactionCountRef.current % 5 === 0;
 
       setMood('thinking');
-      showBubbleWithAutoRest(13000);
+      setIsStreaming(true);
+      showBubbleWithAutoRest(13500);
 
       const res = await generateRobotReaction({
         eventKind: kind,
@@ -685,29 +690,37 @@ export function SpaceRobotCompanion({
         userMessage: options.userMessage,
         shouldNudgeEarth,
         telemetry: buildSnapshot(),
+        onStreamUpdate: (partialText, streamMood) => {
+          if (seq !== requestSeqRef.current || isSleepingRef.current) return;
+          setMood(streamMood);
+          setSpeechText(partialText);
+        },
       });
 
       if (seq !== requestSeqRef.current || isSleepingRef.current) return;
 
+      setIsStreaming(false);
+      setIsLiveAi(res.isLiveAi);
       setSpeechText(res.text);
       setMood(res.mood);
-      showBubbleWithAutoRest(12500);
+      showBubbleWithAutoRest(13000);
     },
     [buildSnapshot, showBubbleWithAutoRest],
   );
 
-  // Initial live arrival greeting shortly after landing in the Solar System
+  // Pre-warm Firebase App Check immediately on mount & trigger fresh arrival greeting
   useEffect(() => {
+    warmupRobotBrain();
     showBubbleWithAutoRest(12000);
     const timer = window.setTimeout(() => {
       if (!isSleepingRef.current && reactionCountRef.current === 0) {
         void triggerAiReaction(
           'arrival',
-          '우주선 하이퍼드라이브 고장으로 낯선 태양계에 방금 비상 워프해 처음 도착함',
+          '우주선 엔진 고장으로 낯선 태양계에 방금 비상 워프해 처음 도착함',
           { forceImmediate: true },
         );
       }
-    }, 1800);
+    }, 900);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -739,7 +752,7 @@ export function SpaceRobotCompanion({
         pickNewRoamWaypoint(true);
         void triggerAiReaction(
           'idle_wander',
-          '조종사님이 조용히 우주 풍경을 감상하는 동안 삐뽀가 주변을 천천히 유영하다가 세 번째 푸른 행성 쪽 전파를 감지함',
+          '조종사님이 조용히 우주 풍경을 감상하는 동안 삐뽀가 주변을 천천히 유영하다가 세 번째 푸른 별 쪽이 묘하게 신경 쓰임',
         );
       }
     }, 5500);
@@ -750,9 +763,9 @@ export function SpaceRobotCompanion({
     };
   }, [pickNewRoamWaypoint, triggerAiReaction]);
 
-  // React to incoming real-time user interaction signals without zipping distractingly across screen
+  // React to incoming real-time user interaction signals swiftly without zipping across screen
   useEffect(() => {
-    if (!latestEvent || isSleeping) return;
+    if (!latestEvent || isSleeping || isChatOpenRef.current) return;
 
     lastActivityAtRef.current = performance.now();
 
@@ -762,8 +775,8 @@ export function SpaceRobotCompanion({
 
     const settleDelay =
       latestEvent.kind === 'pin_card' || latestEvent.kind === 'camera_recenter'
-        ? 240
-        : 580;
+        ? 0
+        : 160;
 
     pendingTimerRef.current = window.setTimeout(() => {
       pendingTimerRef.current = null;
@@ -1140,6 +1153,7 @@ export function SpaceRobotCompanion({
       showBubbleWithAutoRest(10000);
     } else {
       requestSeqRef.current += 1;
+      setIsStreaming(false);
       setIsSleeping(true);
       setIsChatOpen(false);
       setBubbleVisible(false);
@@ -1180,6 +1194,8 @@ export function SpaceRobotCompanion({
       data-mood={isSleeping ? 'sleeping' : mood}
       data-sleeping={isSleeping ? 'true' : 'false'}
       data-chat-open={isChatOpen ? 'true' : 'false'}
+      data-streaming={isStreaming ? 'true' : 'false'}
+      data-live-ai={isLiveAi === null ? 'pending' : isLiveAi ? 'true' : 'false'}
       className={`fixed top-0 left-0 select-none will-change-transform transition-opacity duration-200 ${
         pinnedBodyId !== null || isChatOpen ? 'z-[42]' : 'z-[32]'
       } ${
@@ -1331,6 +1347,13 @@ export function SpaceRobotCompanion({
               }`}
             >
               {speechText}
+              {isStreaming && mood !== 'thinking' && (
+                <span
+                  aria-hidden="true"
+                  className="ml-0.5 inline-block h-3 w-1.5 animate-pulse rounded-[1px] align-middle"
+                  style={{ backgroundColor: themeCfg.accentHex }}
+                />
+              )}
             </p>
 
             {/* Expandable 1-Line Direct Reply Input */}
