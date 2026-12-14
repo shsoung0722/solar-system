@@ -48,6 +48,7 @@ export default function App() {
     null,
   );
   const [focusRequestNonce, setFocusRequestNonce] = useState(0);
+  const [recenterRequestNonce, setRecenterRequestNonce] = useState(0);
   const [latestRobotEvent, setLatestRobotEvent] =
     useState<RobotSignalEvent | null>(null);
 
@@ -94,8 +95,8 @@ export default function App() {
     [],
   );
 
-  // Right single-click opens the zoom-invariant 3:4 prism card alongside the planet
-  const handleBodyRightClick = useCallback(
+  // Left single-click opens the zoom-invariant 3:4 prism card alongside the planet
+  const handleBodyLeftClick = useCallback(
     (bodyId: CelestialBodyId | null) => {
       if (bodyId) {
         setPinnedBodyId(null);
@@ -103,7 +104,7 @@ export default function App() {
         const info = CELESTIAL_BODIES[bodyId];
         emitRobotEvent(
           'hover_body',
-          `조종사님이 ${info.nameKo}(${info.nameEn})을 우클릭해 옆에 프리즘 정보 카드를 띄워 살펴보는 중`,
+          `조종사님이 ${info.nameKo}(${info.nameEn})을 클릭해 옆에 프리즘 정보 카드를 띄워 살펴보는 중`,
           'planet',
         );
       } else if (pinnedBodyRef.current === null) {
@@ -113,8 +114,8 @@ export default function App() {
     [emitRobotEvent],
   );
 
-  // Right double-click focuses camera on the planet, zooms in, and tracks its orbit
-  const handleBodyRightDoubleClick = useCallback(
+  // Left double-click on a planet focuses camera on it, zooms in, and tracks its orbit
+  const handleBodyLeftDoubleClick = useCallback(
     (bodyId: CelestialBodyId) => {
       setFocusedBodyId(bodyId);
       setFocusRequestNonce((prev) => prev + 1);
@@ -124,12 +125,26 @@ export default function App() {
       const info = CELESTIAL_BODIES[bodyId];
       emitRobotEvent(
         'zoom_change',
-        `조종사님이 ${info.nameKo}(${info.nameEn})을 우더블클릭해 행성 초점으로 가까이 줌인하며 공전을 따라가는 중`,
+        `조종사님이 ${info.nameKo}(${info.nameEn})을 더블클릭해 행성 초점으로 가까이 줌인하며 공전을 따라가는 중`,
         'planet',
       );
     },
     [emitRobotEvent],
   );
+
+  // Left double-click on empty space releases planet focus and smoothly returns to solar overview
+  const handleEmptySpaceDoubleClick = useCallback(() => {
+    setFocusedBodyId(null);
+    setRecenterRequestNonce((prev) => prev + 1);
+    if (pinnedBodyRef.current === null) {
+      setActiveBodyId(null);
+    }
+    emitRobotEvent(
+      'camera_recenter',
+      '조종사님이 빈 공간을 더블클릭해 태양 중심 전체 시점으로 복귀함',
+      'roam',
+    );
+  }, [emitRobotEvent]);
 
   const handleClearPlanetFocus = useCallback(() => {
     setFocusedBodyId(null);
@@ -160,7 +175,7 @@ export default function App() {
     }
   }, []);
 
-  const handleCanvasLeftDown = useCallback(() => {
+  const handleCanvasLeftDragStart = useCallback(() => {
     if (pinnedBodyRef.current !== null) return;
     setActiveBodyId(null);
   }, []);
@@ -177,14 +192,6 @@ export default function App() {
     },
     [emitRobotEvent],
   );
-
-  const handleCameraRecenter = useCallback(() => {
-    emitRobotEvent(
-      'camera_recenter',
-      '조종사님이 더블클릭으로 태양 중심 기준 시점으로 복귀함',
-      'roam',
-    );
-  }, [emitRobotEvent]);
 
   const handleThemeChange = useCallback(
     (theme: ThemeId) => {
@@ -279,15 +286,16 @@ export default function App() {
         activeBodyId={activeBodyId}
         focusedBodyId={focusedBodyId}
         focusRequestNonce={focusRequestNonce}
+        recenterRequestNonce={recenterRequestNonce}
         hoverAnchorRef={hoverAnchorRef}
         telemetryRef={telemetryRef}
         onBodyHoverChange={handleBodyHoverChange}
-        onBodyRightClick={handleBodyRightClick}
-        onBodyRightDoubleClick={handleBodyRightDoubleClick}
+        onBodyLeftClick={handleBodyLeftClick}
+        onBodyLeftDoubleClick={handleBodyLeftDoubleClick}
+        onEmptySpaceDoubleClick={handleEmptySpaceDoubleClick}
         onClearPlanetFocus={handleClearPlanetFocus}
-        onCanvasLeftDown={handleCanvasLeftDown}
+        onCanvasLeftDragStart={handleCanvasLeftDragStart}
         onCameraZoomChange={handleCameraZoomChange}
-        onCameraRecenter={handleCameraRecenter}
       />
 
       {/* Zoom-Invariant Exhibition-Grade Celestial Card */}
@@ -338,15 +346,15 @@ export default function App() {
         <span className="mx-2 text-slate-600" aria-hidden="true">
           ·
         </span>
-        <span>우클릭 카드</span>
+        <span>클릭 카드</span>
         <span className="mx-2 text-slate-600" aria-hidden="true">
           ·
         </span>
-        <span>우더블클릭 행성 줌인</span>
+        <span>더블클릭 행성 줌인</span>
         <span className="mx-2 text-slate-600" aria-hidden="true">
           ·
         </span>
-        <span>더블클릭 중심 복귀</span>
+        <span>빈 곳 더블클릭 복귀</span>
       </div>
 
       {/* Compact Bottom-Right Glassmorphism Control Panel */}

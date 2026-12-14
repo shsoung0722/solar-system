@@ -30,15 +30,16 @@ interface VisualSceneProps {
   activeBodyId: CelestialBodyId | null;
   focusedBodyId: CelestialBodyId | null;
   focusRequestNonce: number;
+  recenterRequestNonce: number;
   hoverAnchorRef: MutableRefObject<HoverAnchorState>;
   telemetryRef: MutableRefObject<TelemetryRefState>;
   onBodyHoverChange: (bodyId: CelestialBodyId | null) => void;
-  onBodyRightClick: (bodyId: CelestialBodyId | null) => void;
-  onBodyRightDoubleClick: (bodyId: CelestialBodyId) => void;
+  onBodyLeftClick: (bodyId: CelestialBodyId | null) => void;
+  onBodyLeftDoubleClick: (bodyId: CelestialBodyId) => void;
+  onEmptySpaceDoubleClick: () => void;
   onClearPlanetFocus: () => void;
-  onCanvasLeftDown: () => void;
+  onCanvasLeftDragStart: () => void;
   onCameraZoomChange: (distance: number) => void;
-  onCameraRecenter: () => void;
 }
 
 const _keyColor = new THREE.Color();
@@ -274,31 +275,30 @@ function ResponsiveCamera() {
  * OrbitControls configured with:
  * - Cursor-focused scroll zoom (zoomToCursor) during free roaming, switching to
  *   clean dolly zoom when locked onto an orbiting planet
- * - Two-phase right-double-click orbital focus: sunlit-side cinematic approach ->
+ * - Two-phase left-double-click orbital focus: sunlit-side cinematic approach ->
  *   locked orbital delta tracking while preserving free rotation & zoom
- * - Left double-click smooth re-centering back to the solar system overview
+ * - Empty-space left-double-click smooth re-centering back to the solar system overview
  */
 function SolarOrbitControls({
   isSoftwareGl,
   focusedBodyId,
   focusRequestNonce,
+  recenterRequestNonce,
   focusTargetRef,
-  onClearPlanetFocus,
   onCameraZoomChange,
-  onCameraRecenter,
 }: {
   isSoftwareGl: boolean;
   focusedBodyId: CelestialBodyId | null;
   focusRequestNonce: number;
+  recenterRequestNonce: number;
   focusTargetRef: MutableRefObject<FocusTargetState>;
-  onClearPlanetFocus: () => void;
   onCameraZoomChange: (distance: number) => void;
-  onCameraRecenter: () => void;
 }) {
-  const { camera, gl, invalidate, size } = useThree();
+  const { camera, invalidate, size } = useThree();
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const recenteringRef = useRef(false);
   const recenterCameraPosRef = useRef(false);
+  const appliedRecenterNonceRef = useRef(0);
   const approachingRef = useRef(false);
   const appliedNonceRef = useRef(0);
   const trackedBodyIdRef = useRef<CelestialBodyId | null>(null);
@@ -317,6 +317,27 @@ function SolarOrbitControls({
       invalidate();
     }
   }, [focusedBodyId, focusRequestNonce, invalidate, isSoftwareGl]);
+
+  // Trigger smooth solar-system recenter when user double-clicks empty space
+  useEffect(() => {
+    if (recenterRequestNonce === appliedRecenterNonceRef.current) return;
+    appliedRecenterNonceRef.current = recenterRequestNonce;
+
+    const controls = controlsRef.current;
+    const wasTracked = trackedBodyIdRef.current !== null;
+    const distToOrigin = camera.position.length();
+    const distToTarget = controls
+      ? camera.position.distanceTo(controls.target)
+      : distToOrigin;
+
+    approachingRef.current = false;
+    trackedBodyIdRef.current = null;
+    hasPrevTrackedPosRef.current = false;
+    recenteringRef.current = true;
+    recenterCameraPosRef.current =
+      wasTracked || distToOrigin < 20 || distToTarget < 26;
+    invalidate();
+  }, [camera, invalidate, recenterRequestNonce]);
 
   useEffect(() => {
     const controls = controlsRef.current;
@@ -351,42 +372,14 @@ function SolarOrbitControls({
       }
     };
 
-    const onDoubleClick = (e: MouseEvent) => {
-      if (e.button !== 0) return;
-      const wasFocused = Boolean(focusTargetRef.current.bodyId);
-      const distToOrigin = camera.position.length();
-
-      approachingRef.current = false;
-      trackedBodyIdRef.current = null;
-      hasPrevTrackedPosRef.current = false;
-      recenteringRef.current = true;
-      recenterCameraPosRef.current = wasFocused || distToOrigin < 16;
-
-      if (wasFocused) {
-        onClearPlanetFocus();
-      }
-      onCameraRecenter();
-      invalidate();
-    };
-
     controls.addEventListener('start', onControlStart);
     controls.addEventListener('change', onControlsChange);
-    gl.domElement.addEventListener('dblclick', onDoubleClick);
 
     return () => {
       controls.removeEventListener('start', onControlStart);
       controls.removeEventListener('change', onControlsChange);
-      gl.domElement.removeEventListener('dblclick', onDoubleClick);
     };
-  }, [
-    camera,
-    focusTargetRef,
-    gl,
-    invalidate,
-    onCameraRecenter,
-    onCameraZoomChange,
-    onClearPlanetFocus,
-  ]);
+  }, [camera, focusTargetRef, onCameraZoomChange]);
 
   useFrame((_, rawDelta) => {
     const controls = controlsRef.current;
@@ -395,7 +388,7 @@ function SolarOrbitControls({
     const dt = Math.min(rawDelta, 0.05);
     const focus = focusTargetRef.current;
 
-    // 1. Dynamic Orbital Planet Focus & Tracking (Right Double-Click)
+    // 1. Dynamic Orbital Planet Focus & Tracking (Left Double-Click on Planet)
     if (focus.bodyId && focus.hasPosition) {
       const isNewRequest = focus.requestNonce !== appliedNonceRef.current;
       const bodyChanged = focus.bodyId !== trackedBodyIdRef.current;
@@ -533,7 +526,7 @@ function SolarOrbitControls({
       approachingRef.current = false;
     }
 
-    // 2. Smooth Recentering to Solar System Origin (Left Double-Click)
+    // 2. Smooth Recentering to Solar System Origin (Empty-Space Left Double-Click)
     if (!recenteringRef.current) return;
 
     controls.target.x = THREE.MathUtils.damp(controls.target.x, 0, 6.5, dt);
@@ -607,15 +600,16 @@ export function VisualScene({
   activeBodyId,
   focusedBodyId,
   focusRequestNonce,
+  recenterRequestNonce,
   hoverAnchorRef,
   telemetryRef,
   onBodyHoverChange,
-  onBodyRightClick,
-  onBodyRightDoubleClick,
+  onBodyLeftClick,
+  onBodyLeftDoubleClick,
+  onEmptySpaceDoubleClick,
   onClearPlanetFocus,
-  onCanvasLeftDown,
+  onCanvasLeftDragStart,
   onCameraZoomChange,
-  onCameraRecenter,
 }: VisualSceneProps) {
   const [contextLost, setContextLost] = useState(false);
 
@@ -696,9 +690,10 @@ export function VisualScene({
             focusTargetRef={focusTargetRef}
             telemetryRef={telemetryRef}
             onBodyHoverChange={onBodyHoverChange}
-            onBodyRightClick={onBodyRightClick}
-            onBodyRightDoubleClick={onBodyRightDoubleClick}
-            onCanvasLeftDown={onCanvasLeftDown}
+            onBodyLeftClick={onBodyLeftClick}
+            onBodyLeftDoubleClick={onBodyLeftDoubleClick}
+            onEmptySpaceDoubleClick={onEmptySpaceDoubleClick}
+            onCanvasLeftDragStart={onCanvasLeftDragStart}
             onCanvasRightDragPan={onClearPlanetFocus}
           />
           <GalaxyParticles
@@ -711,10 +706,9 @@ export function VisualScene({
             isSoftwareGl={isSoftwareGl}
             focusedBodyId={focusedBodyId}
             focusRequestNonce={focusRequestNonce}
+            recenterRequestNonce={recenterRequestNonce}
             focusTargetRef={focusTargetRef}
-            onClearPlanetFocus={onClearPlanetFocus}
             onCameraZoomChange={onCameraZoomChange}
-            onCameraRecenter={onCameraRecenter}
           />
 
           {isSoftwareGl ? (

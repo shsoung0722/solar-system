@@ -35,18 +35,20 @@ interface SolarSystemProps {
   focusTargetRef: MutableRefObject<FocusTargetState>;
   telemetryRef?: MutableRefObject<TelemetryRefState>;
   onBodyHoverChange: (bodyId: CelestialBodyId | null) => void;
-  onBodyRightClick: (bodyId: CelestialBodyId | null) => void;
-  onBodyRightDoubleClick: (bodyId: CelestialBodyId) => void;
-  onCanvasLeftDown: () => void;
+  onBodyLeftClick: (bodyId: CelestialBodyId | null) => void;
+  onBodyLeftDoubleClick: (bodyId: CelestialBodyId) => void;
+  onEmptySpaceDoubleClick: () => void;
+  onCanvasLeftDragStart: () => void;
   onCanvasRightDragPan: () => void;
 }
 
 const _worldPos = new THREE.Vector3();
 const _ndcPos = new THREE.Vector3();
 
+const LEFT_DRAG_THRESHOLD_PX = 6;
 const RIGHT_DRAG_THRESHOLD_PX = 7;
-const RIGHT_DBLCLICK_WINDOW_MS = 440;
-const RIGHT_SINGLE_CLICK_DELAY_MS = 235;
+const LEFT_DBLCLICK_WINDOW_MS = 420;
+const LEFT_SINGLE_CLICK_DELAY_MS = 225;
 
 /**
  * Coordinates the blazing 3D Sun at (0,0,0) and 8 planets revolving smoothly
@@ -61,9 +63,10 @@ export function SolarSystem({
   focusTargetRef,
   telemetryRef,
   onBodyHoverChange,
-  onBodyRightClick,
-  onBodyRightDoubleClick,
-  onCanvasLeftDown,
+  onBodyLeftClick,
+  onBodyLeftDoubleClick,
+  onEmptySpaceDoubleClick,
+  onCanvasLeftDragStart,
   onCanvasRightDragPan,
 }: SolarSystemProps) {
   const { camera, gl, size } = useThree();
@@ -86,7 +89,7 @@ export function SolarSystem({
     overCanvas: false,
     dragging: false,
   });
-  const rightPressRef = useRef<{
+  const leftPressRef = useRef<{
     active: boolean;
     startX: number;
     startY: number;
@@ -99,14 +102,27 @@ export function SolarSystem({
     exceededDrag: false,
     downHitBodyId: null,
   });
-  const lastRightClickRef = useRef<{
+  const rightPressRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    exceededDrag: boolean;
+  }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    exceededDrag: false,
+  });
+  const lastLeftClickRef = useRef<{
+    kind: 'body' | 'empty' | null;
     bodyId: CelestialBodyId | null;
     time: number;
   }>({
+    kind: null,
     bodyId: null,
     time: 0,
   });
-  const singleRightClickTimerRef = useRef<number | null>(null);
+  const singleLeftClickTimerRef = useRef<number | null>(null);
 
   const lastHoveredIdRef = useRef<CelestialBodyId | null>(null);
   const activeBodyIdRef = useRef<CelestialBodyId | null>(activeBodyId);
@@ -177,10 +193,10 @@ export function SolarSystem({
   useEffect(() => {
     const dom = gl.domElement;
 
-    const clearPendingSingleRightClick = () => {
-      if (singleRightClickTimerRef.current !== null) {
-        window.clearTimeout(singleRightClickTimerRef.current);
-        singleRightClickTimerRef.current = null;
+    const clearPendingSingleLeftClick = () => {
+      if (singleLeftClickTimerRef.current !== null) {
+        window.clearTimeout(singleLeftClickTimerRef.current);
+        singleLeftClickTimerRef.current = null;
       }
     };
 
@@ -193,6 +209,25 @@ export function SolarSystem({
       pointerRef.current.y = e.clientY;
       pointerRef.current.overCanvas = true;
 
+      if (leftPressRef.current.active && !leftPressRef.current.exceededDrag) {
+        const dist = Math.hypot(
+          e.clientX - leftPressRef.current.startX,
+          e.clientY - leftPressRef.current.startY,
+        );
+        if (dist >= LEFT_DRAG_THRESHOLD_PX) {
+          leftPressRef.current.exceededDrag = true;
+          pointerRef.current.dragging = true;
+          clearPendingSingleLeftClick();
+          lastLeftClickRef.current = { kind: null, bodyId: null, time: 0 };
+          if (lastHoveredIdRef.current !== null) {
+            lastHoveredIdRef.current = null;
+            dom.style.cursor = '';
+            onBodyHoverChange(null);
+          }
+          onCanvasLeftDragStart();
+        }
+      }
+
       if (rightPressRef.current.active && !rightPressRef.current.exceededDrag) {
         const dist = Math.hypot(
           e.clientX - rightPressRef.current.startX,
@@ -200,7 +235,7 @@ export function SolarSystem({
         );
         if (dist >= RIGHT_DRAG_THRESHOLD_PX) {
           rightPressRef.current.exceededDrag = true;
-          clearPendingSingleRightClick();
+          pointerRef.current.dragging = true;
           onCanvasRightDragPan();
         }
       }
@@ -218,11 +253,10 @@ export function SolarSystem({
     const onPointerDown = (e: PointerEvent) => {
       pointerRef.current.x = e.clientX;
       pointerRef.current.y = e.clientY;
-      pointerRef.current.dragging = true;
 
-      if (e.button === 2) {
+      if (e.button === 0) {
         const downHit = hitTestBody(e.clientX, e.clientY, false);
-        rightPressRef.current = {
+        leftPressRef.current = {
           active: true,
           startX: e.clientX,
           startY: e.clientY,
@@ -232,47 +266,71 @@ export function SolarSystem({
         return;
       }
 
-      if (e.button === 0) {
-        clearPendingSingleRightClick();
-        if (lastHoveredIdRef.current !== null) {
-          lastHoveredIdRef.current = null;
-          dom.style.cursor = '';
-          onBodyHoverChange(null);
-        }
-        onCanvasLeftDown();
+      if (e.button === 2) {
+        rightPressRef.current = {
+          active: true,
+          startX: e.clientX,
+          startY: e.clientY,
+          exceededDrag: false,
+        };
       }
     };
 
     const onPointerUp = (e: PointerEvent) => {
       pointerRef.current.dragging = false;
 
-      if (e.button !== 2 || !rightPressRef.current.active) {
-        return;
-      }
-
-      const press = rightPressRef.current;
-      rightPressRef.current.active = false;
-
-      const movedDist = Math.hypot(
-        e.clientX - press.startX,
-        e.clientY - press.startY,
-      );
-      if (press.exceededDrag || movedDist >= RIGHT_DRAG_THRESHOLD_PX) {
-        if (!press.exceededDrag) {
-          clearPendingSingleRightClick();
+      if (e.button === 2 && rightPressRef.current.active) {
+        const press = rightPressRef.current;
+        rightPressRef.current.active = false;
+        const movedDist = Math.hypot(
+          e.clientX - press.startX,
+          e.clientY - press.startY,
+        );
+        if (!press.exceededDrag && movedDist >= RIGHT_DRAG_THRESHOLD_PX) {
           onCanvasRightDragPan();
         }
         return;
       }
 
-      // Clean right-click (not a pan drag): resolve celestial body under cursor
+      if (e.button !== 0 || !leftPressRef.current.active) {
+        return;
+      }
+
+      const press = leftPressRef.current;
+      leftPressRef.current.active = false;
+
+      const movedDist = Math.hypot(
+        e.clientX - press.startX,
+        e.clientY - press.startY,
+      );
+      if (press.exceededDrag || movedDist >= LEFT_DRAG_THRESHOLD_PX) {
+        if (!press.exceededDrag) {
+          clearPendingSingleLeftClick();
+          onCanvasLeftDragStart();
+        }
+        return;
+      }
+
+      // Clean left-click (not an orbit drag): resolve celestial body under cursor
       const upHit = hitTestBody(e.clientX, e.clientY, true);
       const hitBodyId = upHit ?? press.downHitBodyId;
+      const now = performance.now();
+      const prev = lastLeftClickRef.current;
 
       if (!hitBodyId) {
-        clearPendingSingleRightClick();
-        lastRightClickRef.current = { bodyId: null, time: 0 };
-        onBodyRightClick(null);
+        clearPendingSingleLeftClick();
+        if (
+          prev.kind === 'empty' &&
+          now - prev.time <= LEFT_DBLCLICK_WINDOW_MS
+        ) {
+          // Left double-click on empty space -> release focus & recenter solar system overview
+          lastLeftClickRef.current = { kind: null, bodyId: null, time: 0 };
+          onEmptySpaceDoubleClick();
+          return;
+        }
+        // Single left-click on empty space -> immediately close any open side card
+        lastLeftClickRef.current = { kind: 'empty', bodyId: null, time: now };
+        onBodyLeftClick(null);
         return;
       }
 
@@ -300,16 +358,14 @@ export function SolarSystem({
         }
       }
 
-      const now = performance.now();
-      const prev = lastRightClickRef.current;
-
       if (
+        prev.kind === 'body' &&
         prev.bodyId === hitBodyId &&
-        now - prev.time <= RIGHT_DBLCLICK_WINDOW_MS
+        now - prev.time <= LEFT_DBLCLICK_WINDOW_MS
       ) {
-        // Right double-click -> zoom into planet & lock orbital tracking
-        clearPendingSingleRightClick();
-        lastRightClickRef.current = { bodyId: null, time: 0 };
+        // Left double-click on planet -> zoom into planet & lock orbital tracking
+        clearPendingSingleLeftClick();
+        lastLeftClickRef.current = { kind: null, bodyId: null, time: 0 };
 
         const entry = bodiesRef.current.get(hitBodyId);
         if (entry) {
@@ -318,17 +374,17 @@ export function SolarSystem({
           focusTargetRef.current.radius = entry.radius;
           focusTargetRef.current.hasPosition = true;
         }
-        onBodyRightDoubleClick(hitBodyId);
+        onBodyLeftDoubleClick(hitBodyId);
         return;
       }
 
-      // First right-click -> wait briefly to disambiguate from a double right-click
-      lastRightClickRef.current = { bodyId: hitBodyId, time: now };
-      clearPendingSingleRightClick();
-      singleRightClickTimerRef.current = window.setTimeout(() => {
-        singleRightClickTimerRef.current = null;
-        onBodyRightClick(hitBodyId);
-      }, RIGHT_SINGLE_CLICK_DELAY_MS);
+      // First left-click on planet -> wait briefly to disambiguate from a double-click
+      lastLeftClickRef.current = { kind: 'body', bodyId: hitBodyId, time: now };
+      clearPendingSingleLeftClick();
+      singleLeftClickTimerRef.current = window.setTimeout(() => {
+        singleLeftClickTimerRef.current = null;
+        onBodyLeftClick(hitBodyId);
+      }, LEFT_SINGLE_CLICK_DELAY_MS);
     };
 
     dom.addEventListener('contextmenu', onContextMenu);
@@ -338,7 +394,7 @@ export function SolarSystem({
     window.addEventListener('pointerup', onPointerUp);
 
     return () => {
-      clearPendingSingleRightClick();
+      clearPendingSingleLeftClick();
       dom.removeEventListener('contextmenu', onContextMenu);
       dom.removeEventListener('pointermove', onPointerMove);
       dom.removeEventListener('pointerleave', onPointerLeave);
@@ -353,10 +409,11 @@ export function SolarSystem({
     hitTestBody,
     hoverAnchorRef,
     onBodyHoverChange,
-    onBodyRightClick,
-    onBodyRightDoubleClick,
-    onCanvasLeftDown,
+    onBodyLeftClick,
+    onBodyLeftDoubleClick,
+    onCanvasLeftDragStart,
     onCanvasRightDragPan,
+    onEmptySpaceDoubleClick,
     size.height,
   ]);
 
