@@ -200,3 +200,152 @@ input[type='range'].studio-slider::-moz-range-thumb {
   animation: warp-spin-ccw 3.6s linear infinite;
 }
 
+.warp-spin-fault {
+  animation: warp-spin-cw 1.05s linear infinite;
+}
+
+/* Emergency warp cockpit warning beacon wash (cinematic ~1.2Hz, non-strobing) */
+@keyframes warp-beacon-pulse {
+  0%,
+  100% {
+    opacity: 0.24;
+    transform: scale(1);
+  }
+  42% {
+    opacity: 0.92;
+    transform: scale(1.02);
+  }
+  58% {
+    opacity: 0.78;
+    transform: scale(1.015);
+  }
+}
+
+/* Irregular multi-axis hull turbulence during unstable emergency warp */
+@keyframes warp-turbulence-heavy {
+  0% {
+    transform: translate3d(0px, 0px, 0) rotate(0deg);
+  }
+  11% {
+    transform: translate3d(-4px, 2.5px, 0) rotate(-0.32deg);
+  }
+  23% {
+    transform: translate3d(3.5px, -3px, 0) rotate(0.28deg);
+  }
+  34% {
+    transform: translate3d(-2px, -1.5px, 0) rotate(-0.14deg);
+  }
+  46% {
+    transform: translate3d(5px, 3px, 0) rotate(0.42deg);
+  }
+  58% {
+    transform: translate3d(-4.5px, -2px, 0) rotate(-0.36deg);
+  }
+  70% {
+    transform: translate3d(2.5px, 3.5px, 0) rotate(0.2deg);
+  }
+  83% {
+    transform: translate3d(-3px, 1px, 0) rotate(-0.24deg);
+  }
+  100% {
+    transform: translate3d(0px, 0px, 0) rotate(0deg);
+  }
+}
+
+/* Damped vibration while autopilot locks onto nearest star system */
+@keyframes warp-turbulence-medium {
+  0% {
+    transform: translate3d(0px, 0px, 0) rotate(0deg);
+  }
+  18% {
+    transform: translate3d(-2px, 1.2px, 0) rotate(-0.12deg);
+  }
+  38% {
+    transform: translate3d(1.8px, -1.4px, 0) rotate(0.11deg);
+  }
+  62% {
+    transform: translate3d(-1.4px, -0.8px, 0) rotate(-0.08deg);
+  }
+  82% {
+    transform: translate3d(1.2px, 1.2px, 0) rotate(0.08deg);
+  }
+  100% {
+    transform: translate3d(0px, 0px, 0) rotate(0deg);
+  }
+}
+
+/* Single tactile drop-out impact when snapping out of warp into normal space */
+@keyframes warp-dropout-jolt {
+  0% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+  }
+  16% {
+    transform: translate3d(-6px, 4px, 0) rotate(-0.45deg) scale(1.015);
+  }
+  34% {
+    transform: translate3d(4.5px, -3px, 0) rotate(0.32deg) scale(0.992);
+  }
+  56% {
+    transform: translate3d(-2px, 1.5px, 0) rotate(-0.12deg) scale(1.004);
+  }
+  78% {
+    transform: translate3d(1px, -0.6px, 0) rotate(0.05deg) scale(1);
+  }
+  100% {
+    transform: translate3d(0px, 0px, 0) rotate(0deg) scale(1);
+  }
+}
+
+/* Subtle outward warp-tunnel speed lines pulsing around periphery */
+@keyframes warp-streak-rush {
+  0% {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  35% {
+    opacity: 0.42;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.26);
+  }
+}
+
+.warp-beacon-active {
+  animation: warp-beacon-pulse 0.82s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.warp-beacon-calming {
+  animation: warp-beacon-pulse 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.warp-shake-heavy {
+  animation: warp-turbulence-heavy 0.36s linear infinite;
+}
+
+.warp-shake-medium {
+  animation: warp-turbulence-medium 0.44s linear infinite;
+}
+
+.warp-shake-dropout {
+  animation: warp-dropout-jolt 0.34s cubic-bezier(0.23, 1, 0.32, 1) 1 forwards;
+}
+
+.warp-streaks-layer {
+  animation: warp-streak-rush 0.95s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .warp-spin-cw,
+  .warp-spin-ccw,
+  .warp-spin-fault,
+  .warp-beacon-active,
+  .warp-beacon-calming,
+  .warp-shake-heavy,
+  .warp-shake-medium,
+  .warp-shake-dropout,
+  .warp-streaks-layer {
+    animation: none !important;
+  }
+}
+

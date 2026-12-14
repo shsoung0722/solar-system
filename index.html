@@ -49,11 +49,51 @@
         align-items: center;
         justify-content: center;
         background:
-          radial-gradient(circle at 50% 46%, rgba(56, 189, 248, 0.08), transparent 46%),
+          radial-gradient(circle at 50% 46%, rgba(239, 68, 68, 0.1), transparent 46%),
           #05050a;
         color: #f1f5f9;
         font-family: 'Noto Sans KR', system-ui, -apple-system, sans-serif;
         padding: 24px;
+        overflow: hidden;
+      }
+      #initial-warp-loader .iw-beacon {
+        position: absolute;
+        inset: -24px;
+        pointer-events: none;
+        background:
+          radial-gradient(ellipse 68% 36% at 50% 0%, rgba(239, 68, 68, 0.3), transparent 72%),
+          radial-gradient(ellipse 68% 36% at 50% 100%, rgba(245, 158, 11, 0.2), transparent 72%),
+          radial-gradient(circle at 50% 50%, transparent 54%, rgba(220, 38, 38, 0.22) 100%);
+        animation: iw-beacon 0.82s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      #initial-warp-loader .iw-stage {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        animation: iw-shake 0.36s linear infinite;
+      }
+      #initial-warp-loader .iw-alert {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 4px 11px;
+        border-radius: 9999px;
+        border: 1px solid rgba(239, 68, 68, 0.42);
+        background: rgba(127, 29, 29, 0.24);
+        font-family: 'JetBrains Mono', ui-monospace, monospace;
+        font-size: 10.5px;
+        letter-spacing: 0.14em;
+        color: #fca5a5;
+        margin-bottom: 20px;
+      }
+      #initial-warp-loader .iw-alert-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 9999px;
+        background: #ef4444;
+        box-shadow: 0 0 12px rgba(239, 68, 68, 0.9);
       }
       #initial-warp-loader .iw-reticle {
         position: relative;
@@ -61,30 +101,30 @@
         height: 76px;
         display: grid;
         place-items: center;
-        margin-bottom: 24px;
+        margin-bottom: 22px;
       }
       #initial-warp-loader .iw-ring {
         position: absolute;
         inset: 0;
         border-radius: 9999px;
-        border: 1px solid rgba(245, 158, 11, 0.28);
-        border-top-color: rgba(245, 158, 11, 0.85);
-        animation: iw-spin 2.4s linear infinite;
+        border: 1px solid rgba(239, 68, 68, 0.34);
+        border-top-color: rgba(239, 68, 68, 0.92);
+        animation: iw-spin 1.05s linear infinite;
       }
       #initial-warp-loader .iw-ring-inner {
         position: absolute;
         inset: 12px;
         border-radius: 9999px;
-        border: 1px solid rgba(56, 189, 248, 0.2);
-        border-bottom-color: rgba(56, 189, 248, 0.72);
-        animation: iw-spin-rev 3.6s linear infinite;
+        border: 1px solid rgba(245, 158, 11, 0.24);
+        border-bottom-color: rgba(245, 158, 11, 0.85);
+        animation: iw-spin-rev 2.2s linear infinite;
       }
       #initial-warp-loader .iw-core {
         width: 7px;
         height: 7px;
         border-radius: 9999px;
-        background: #f59e0b;
-        box-shadow: 0 0 18px rgba(245, 158, 11, 0.75);
+        background: #ef4444;
+        box-shadow: 0 0 20px rgba(239, 68, 68, 0.85);
       }
       #initial-warp-loader .iw-title {
         font-family: 'Outfit', system-ui, -apple-system, sans-serif;
@@ -105,13 +145,13 @@
       #initial-warp-loader .iw-bar-fill {
         width: 100%;
         height: 100%;
-        background: linear-gradient(90deg, rgba(245, 158, 11, 0.85), rgba(56, 189, 248, 0.9));
+        background: linear-gradient(90deg, rgba(239, 68, 68, 0.95), rgba(245, 158, 11, 0.9));
         transform-origin: left center;
-        transform: scaleX(0.24);
+        transform: scaleX(0.28);
       }
       #initial-warp-loader .iw-log {
         font-size: 13px;
-        color: rgba(226, 232, 240, 0.88);
+        color: rgba(241, 245, 249, 0.92);
         letter-spacing: -0.01em;
         margin: 0;
       }
@@ -121,9 +161,21 @@
       @keyframes iw-spin-rev {
         to { transform: rotate(-360deg); }
       }
+      @keyframes iw-beacon {
+        0%, 100% { opacity: 0.24; transform: scale(1); }
+        45% { opacity: 0.92; transform: scale(1.02); }
+      }
+      @keyframes iw-shake {
+        0%, 100% { transform: translate3d(0, 0, 0); }
+        20% { transform: translate3d(-3.5px, 2px, 0) rotate(-0.28deg); }
+        45% { transform: translate3d(4px, -2.5px, 0) rotate(0.32deg); }
+        70% { transform: translate3d(-3px, -1.5px, 0) rotate(-0.22deg); }
+      }
       @media (prefers-reduced-motion: reduce) {
         #initial-warp-loader .iw-ring,
-        #initial-warp-loader .iw-ring-inner {
+        #initial-warp-loader .iw-ring-inner,
+        #initial-warp-loader .iw-beacon,
+        #initial-warp-loader .iw-stage {
           animation: none;
         }
       }
@@ -131,14 +183,21 @@
   </head>
   <body class="bg-[#05050A] text-slate-100 antialiased selection:bg-cyan-400/20 selection:text-cyan-100 overflow-hidden">
     <div id="initial-warp-loader" aria-live="polite">
-      <div class="iw-reticle" aria-hidden="true">
-        <div class="iw-ring"></div>
-        <div class="iw-ring-inner"></div>
-        <div class="iw-core"></div>
+      <div class="iw-beacon" aria-hidden="true"></div>
+      <div class="iw-stage">
+        <div class="iw-alert" aria-hidden="true">
+          <span class="iw-alert-dot"></span>
+          <span>WARN · DRIVE FAULT</span>
+        </div>
+        <div class="iw-reticle" aria-hidden="true">
+          <div class="iw-ring"></div>
+          <div class="iw-ring-inner"></div>
+          <div class="iw-core"></div>
+        </div>
+        <p class="iw-title">AETHERIA</p>
+        <div class="iw-bar" aria-hidden="true"><div class="iw-bar-fill"></div></div>
+        <p class="iw-log">엔진 이상 감지 · 비상 워프 기동</p>
       </div>
-      <p class="iw-title">AETHERIA</p>
-      <div class="iw-bar" aria-hidden="true"><div class="iw-bar-fill"></div></div>
-      <p class="iw-log">엔진 이상 감지 · 비상 워프 기동</p>
     </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

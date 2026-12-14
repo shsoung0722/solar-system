@@ -350,6 +350,7 @@ function SolarOrbitControls({
   const { camera, invalidate, size } = useThree();
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const arrivalSettlingRef = useRef(false);
+  const arrivalShakeElapsedRef = useRef(0);
   const appliedWarpExitNonceRef = useRef(0);
   const recenteringRef = useRef(false);
   const recenterCameraPosRef = useRef(false);
@@ -373,7 +374,7 @@ function SolarOrbitControls({
     }
   }, [focusedBodyId, focusRequestNonce, invalidate, isSoftwareGl]);
 
-  // Begin silky warp-exit deceleration settle when the arrival curtain lifts
+  // Begin silky warp-exit deceleration settle (with brief residual hull jolt) when the arrival curtain lifts
   useEffect(() => {
     if (warpExitNonce === appliedWarpExitNonceRef.current) return;
     appliedWarpExitNonceRef.current = warpExitNonce;
@@ -391,6 +392,7 @@ function SolarOrbitControls({
       return;
     }
 
+    arrivalShakeElapsedRef.current = 0;
     arrivalSettlingRef.current = true;
     invalidate();
   }, [camera, invalidate, isSoftwareGl, size.height, size.width, warpExitNonce]);
@@ -610,18 +612,26 @@ function SolarOrbitControls({
       approachingRef.current = false;
     }
 
-    // 2. Smooth Warp-Exit Camera Deceleration into Solar System Overview
+    // 2. Smooth Warp-Exit Camera Deceleration + Brief Residual Hull Tremor
     if (arrivalSettlingRef.current) {
+      arrivalShakeElapsedRef.current += dt;
+      const t = arrivalShakeElapsedRef.current;
+      const shakeDecay = t < 0.55 ? Math.exp(-7.2 * t) : 0;
+      const tremorX =
+        shakeDecay * (Math.sin(t * 46) * 0.52 + Math.cos(t * 71) * 0.24);
+      const tremorY =
+        shakeDecay * (Math.cos(t * 53) * 0.38 + Math.sin(t * 37) * 0.18);
+
       computeOverviewCameraPos(size.width, size.height, _overviewCamPos);
       camera.position.x = THREE.MathUtils.damp(
         camera.position.x,
-        _overviewCamPos.x,
+        _overviewCamPos.x + tremorX,
         3.8,
         dt,
       );
       camera.position.y = THREE.MathUtils.damp(
         camera.position.y,
-        _overviewCamPos.y,
+        _overviewCamPos.y + tremorY,
         3.8,
         dt,
       );
@@ -631,12 +641,22 @@ function SolarOrbitControls({
         3.8,
         dt,
       );
-      controls.target.x = THREE.MathUtils.damp(controls.target.x, 0, 5.5, dt);
-      controls.target.y = THREE.MathUtils.damp(controls.target.y, 0, 5.5, dt);
+      controls.target.x = THREE.MathUtils.damp(
+        controls.target.x,
+        tremorX * 0.45,
+        6.5,
+        dt,
+      );
+      controls.target.y = THREE.MathUtils.damp(
+        controls.target.y,
+        tremorY * 0.45,
+        6.5,
+        dt,
+      );
       controls.target.z = THREE.MathUtils.damp(controls.target.z, 0, 5.5, dt);
       controls.update();
 
-      if (camera.position.distanceToSquared(_overviewCamPos) < 0.03) {
+      if (t > 0.6 && camera.position.distanceToSquared(_overviewCamPos) < 0.03) {
         camera.position.copy(_overviewCamPos);
         controls.target.set(0, 0, 0);
         controls.update();
