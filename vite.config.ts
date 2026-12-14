@@ -29,6 +29,31 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-firebase',
+                test: /node_modules[\\/](firebase|@firebase)/,
+                priority: 30,
+              },
+              {
+                name: 'vendor-three',
+                test: /node_modules[\\/](three|three-stdlib|postprocessing|@react-three)/,
+                priority: 25,
+              },
+              {
+                name: 'vendor-react',
+                test: /node_modules[\\/](react|react-dom|scheduler)/,
+                priority: 20,
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

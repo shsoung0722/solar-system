@@ -44,9 +44,9 @@ const BASE_URL =
   '/';
 
 const HIGH_RES_EARTH_ASSETS = {
-  day: `${BASE_URL}src/assets/images/earth_day_satellite_1797012169882.jpg`,
-  clouds: `${BASE_URL}src/assets/images/earth_clouds_satellite_1797012170226.jpg`,
-  night: `${BASE_URL}src/assets/images/earth_night_satellite_1797012172214.jpg`,
+  day: `${BASE_URL}images/earth/earth_day.webp`,
+  clouds: `${BASE_URL}images/earth/earth_clouds.webp`,
+  night: `${BASE_URL}images/earth/earth_night.webp`,
 } as const;
 
 const THEME_EARTH_TINTS: Record<

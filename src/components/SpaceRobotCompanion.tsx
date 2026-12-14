@@ -708,7 +708,7 @@ export function SpaceRobotCompanion({
     [buildSnapshot, showBubbleWithAutoRest],
   );
 
-  // Pre-warm Firebase App Check immediately on mount & trigger fresh arrival greeting
+  // Pre-warm Firebase App Check immediately on mount & trigger fresh arrival greeting right after warp exit
   useEffect(() => {
     warmupRobotBrain();
     showBubbleWithAutoRest(12000);
@@ -716,11 +716,11 @@ export function SpaceRobotCompanion({
       if (!isSleepingRef.current && reactionCountRef.current === 0) {
         void triggerAiReaction(
           'arrival',
-          '우주선 엔진 고장으로 낯선 태양계에 방금 비상 워프해 처음 도착함',
+          '우주선 엔진 고장으로 낯선 태양계에 방금 비상 워프 이탈해 처음 도착함',
           { forceImmediate: true },
         );
       }
-    }, 900);
+    }, 240);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -24,7 +24,7 @@ import { EarthGlobe } from './EarthGlobe';
 import { GasGiant } from './GasGiant';
 import { InnerPlanet } from './InnerPlanet';
 import { OrbitTrack } from './OrbitTrack';
-import { TelemetryRefState } from './SpaceRobotCompanion';
+import type { TelemetryRefState } from './SpaceRobotCompanion';
 import { SunStar } from './SunStar';
 
 interface SolarSystemProps {

@@ -1,19 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { CelestialHoverCard } from './components/CelestialHoverCard';
 import { ControlPanel } from './components/ControlPanel';
-import {
+import type {
   RobotSignalEvent,
-  SpaceRobotCompanion,
   TelemetryRefState,
 } from './components/SpaceRobotCompanion';
 import { VisualScene } from './components/VisualScene';
+import { WarpArrivalOverlay } from './components/WarpArrivalOverlay';
 import {
   CELESTIAL_BODIES,
   CelestialBodyId,
   HoverAnchorState,
 } from './config/celestialBodies';
 import { getThemeConfig } from './config/themes';
-import { InteractionEventKind } from './services/spaceRobotBrain';
+import type { InteractionEventKind } from './services/spaceRobotBrain';
 import {
   clampFlowSpeed,
   clampOrbitSpeed,
@@ -21,6 +29,13 @@ import {
 } from './simulation/particlePhysics';
 import { DEFAULT_SETTINGS, SceneSettings, ThemeId } from './types/scene';
 import { detectSoftwareGl } from './utils/webgl';
+
+const loadSpaceRobotCompanion = () =>
+  import('./components/SpaceRobotCompanion').then((mod) => ({
+    default: mod.SpaceRobotCompanion,
+  }));
+
+const SpaceRobotCompanion = lazy(loadSpaceRobotCompanion);
 
 export default function App() {
   const isSoftwareGl = useMemo(() => detectSoftwareGl(), []);
@@ -39,6 +54,10 @@ export default function App() {
   });
 
   const [uiHidden, setUiHidden] = useState(false);
+  const [sceneReady, setSceneReady] = useState(false);
+  const [warpExited, setWarpExited] = useState(false);
+  const [warpDone, setWarpDone] = useState(false);
+  const [warpExitNonce, setWarpExitNonce] = useState(0);
   const [hoveredBodyId, setHoveredBodyId] = useState<CelestialBodyId | null>(
     null,
   );
@@ -69,6 +88,21 @@ export default function App() {
   const eventIdRef = useRef(0);
   const pinnedBodyRef = useRef<CelestialBodyId | null>(null);
   pinnedBodyRef.current = pinnedBodyId;
+
+  const handleSceneReady = useCallback(() => {
+    setSceneReady(true);
+    // Prefetch AI companion & Firebase SDK chunk in the background during the warp sequence
+    void loadSpaceRobotCompanion();
+  }, []);
+
+  const handleWarpExitStart = useCallback(() => {
+    setWarpExited(true);
+    setWarpExitNonce((prev) => prev + 1);
+  }, []);
+
+  const handleWarpComplete = useCallback(() => {
+    setWarpDone(true);
+  }, []);
 
   const emitRobotEvent = useCallback(
     (
@@ -277,6 +311,8 @@ export default function App() {
       className="relative h-screen w-screen overflow-hidden bg-[#05050A] select-none"
       data-ui-hidden={uiHidden ? 'true' : 'false'}
       data-theme={settings.theme}
+      data-scene-ready={sceneReady ? 'true' : 'false'}
+      data-warp-done={warpDone ? 'true' : 'false'}
     >
       {/* Full-screen Interactive 3D Canvas */}
       <VisualScene
@@ -287,8 +323,10 @@ export default function App() {
         focusedBodyId={focusedBodyId}
         focusRequestNonce={focusRequestNonce}
         recenterRequestNonce={recenterRequestNonce}
+        warpExitNonce={warpExitNonce}
         hoverAnchorRef={hoverAnchorRef}
         telemetryRef={telemetryRef}
+        onSceneReady={handleSceneReady}
         onBodyHoverChange={handleBodyHoverChange}
         onBodyLeftClick={handleBodyLeftClick}
         onBodyLeftDoubleClick={handleBodyLeftDoubleClick}
@@ -297,6 +335,15 @@ export default function App() {
         onCanvasLeftDragStart={handleCanvasLeftDragStart}
         onCameraZoomChange={handleCameraZoomChange}
       />
+
+      {/* Storytelling Warp-Arrival Loading Overlay */}
+      {!warpDone && (
+        <WarpArrivalOverlay
+          sceneReady={sceneReady}
+          onExitStart={handleWarpExitStart}
+          onComplete={handleWarpComplete}
+        />
+      )}
 
       {/* Zoom-Invariant Exhibition-Grade Celestial Card */}
       <CelestialHoverCard
@@ -309,16 +356,20 @@ export default function App() {
         onCloseSideCard={handleCloseSideCard}
       />
 
-      {/* Free-Roaming Playful Retro Space Probe Companion (Live Gemini AI) */}
-      <SpaceRobotCompanion
-        settings={settings}
-        uiHidden={uiHidden}
-        activeBodyId={activeBodyId ?? focusedBodyId}
-        pinnedBodyId={pinnedBodyId}
-        hoverAnchorRef={hoverAnchorRef}
-        telemetryRef={telemetryRef}
-        latestEvent={latestRobotEvent}
-      />
+      {/* Free-Roaming Playful Retro Space Probe Companion (Lazy-Loaded after Warp Exit) */}
+      {warpExited && (
+        <Suspense fallback={null}>
+          <SpaceRobotCompanion
+            settings={settings}
+            uiHidden={uiHidden}
+            activeBodyId={activeBodyId ?? focusedBodyId}
+            pinnedBodyId={pinnedBodyId}
+            hoverAnchorRef={hoverAnchorRef}
+            telemetryRef={telemetryRef}
+            latestEvent={latestRobotEvent}
+          />
+        </Suspense>
+      )}
 
       {/* Minimalist Top-Left Artwork Title */}
       <header

@@ -180,3 +180,23 @@ input[type='range'].studio-slider::-moz-range-thumb {
   background-size: 14px 14px;
 }
 
+@keyframes warp-spin-cw {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes warp-spin-ccw {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+.warp-spin-cw {
+  animation: warp-spin-cw 2.4s linear infinite;
+}
+
+.warp-spin-ccw {
+  animation: warp-spin-ccw 3.6s linear infinite;
+}
+

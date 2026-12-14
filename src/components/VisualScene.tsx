@@ -21,7 +21,7 @@ import { getThemeConfig } from '../config/themes';
 import { SceneSettings, ThemeId } from '../types/scene';
 import { SolarSystem } from './SolarSystem';
 import { GalaxyParticles } from './GalaxyParticles';
-import { TelemetryRefState } from './SpaceRobotCompanion';
+import type { TelemetryRefState } from './SpaceRobotCompanion';
 
 interface VisualSceneProps {
   settings: SceneSettings;
@@ -31,8 +31,10 @@ interface VisualSceneProps {
   focusedBodyId: CelestialBodyId | null;
   focusRequestNonce: number;
   recenterRequestNonce: number;
+  warpExitNonce: number;
   hoverAnchorRef: MutableRefObject<HoverAnchorState>;
   telemetryRef: MutableRefObject<TelemetryRefState>;
+  onSceneReady?: () => void;
   onBodyHoverChange: (bodyId: CelestialBodyId | null) => void;
   onBodyLeftClick: (bodyId: CelestialBodyId | null) => void;
   onBodyLeftDoubleClick: (bodyId: CelestialBodyId) => void;
@@ -66,6 +68,16 @@ function computeOverviewCameraPos(
   } else {
     out.set(0, 39.0, 80.0);
   }
+  return out;
+}
+
+function computeWarpEntryCameraPos(
+  width: number,
+  height: number,
+  out: THREE.Vector3,
+): THREE.Vector3 {
+  computeOverviewCameraPos(width, height, out);
+  out.multiplyScalar(1.26);
   return out;
 }
 
@@ -250,10 +262,39 @@ function SoftwareGlPacer({
 }
 
 /**
+ * Signals the parent once the WebGL scene has compiled shaders and rendered
+ * two live frames so the warp-arrival screen never reveals an uninitialized canvas.
+ */
+function SceneReadyNotifier({ onReady }: { onReady?: () => void }) {
+  const framesRef = useRef(0);
+  const firedRef = useRef(false);
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
+
+  useFrame(() => {
+    if (firedRef.current) return;
+    framesRef.current += 1;
+    if (framesRef.current >= 2) {
+      firedRef.current = true;
+      onReadyRef.current?.();
+    }
+  });
+
+  return null;
+}
+
+/**
  * Keeps the hero sculpture framed with generous breathing room on both desktop
  * widescreens and narrow mobile portrait viewports without fighting manual zoom.
+ * Starts slightly pulled back for the warp-exit deceleration entrance unless reduced motion is set.
  */
-function ResponsiveCamera() {
+function ResponsiveCamera({
+  isSoftwareGl,
+  hasWarpExited,
+}: {
+  isSoftwareGl: boolean;
+  hasWarpExited: boolean;
+}) {
   const { camera, size } = useThree();
   const lastModeRef = useRef<'desktop' | 'portrait' | null>(null);
 
@@ -261,18 +302,28 @@ function ResponsiveCamera() {
     const aspect = size.width / Math.max(size.height, 1);
     const mode = aspect < 0.9 ? 'portrait' : 'desktop';
     if (lastModeRef.current === mode) return;
+    const isInitialMount = lastModeRef.current === null;
     lastModeRef.current = mode;
 
-    computeOverviewCameraPos(size.width, size.height, camera.position);
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    if (isInitialMount && !hasWarpExited && !isSoftwareGl && !prefersReducedMotion) {
+      computeWarpEntryCameraPos(size.width, size.height, camera.position);
+    } else {
+      computeOverviewCameraPos(size.width, size.height, camera.position);
+    }
     camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
-  }, [camera, size.width, size.height]);
+  }, [camera, hasWarpExited, isSoftwareGl, size.width, size.height]);
 
   return null;
 }
 
 /**
  * OrbitControls configured with:
+ * - Smooth warp-exit camera deceleration settling gently into the solar system overview
  * - Cursor-focused scroll zoom (zoomToCursor) during free roaming, switching to
  *   clean dolly zoom when locked onto an orbiting planet
  * - Two-phase left-double-click orbital focus: sunlit-side cinematic approach ->
@@ -284,6 +335,7 @@ function SolarOrbitControls({
   focusedBodyId,
   focusRequestNonce,
   recenterRequestNonce,
+  warpExitNonce,
   focusTargetRef,
   onCameraZoomChange,
 }: {
@@ -291,11 +343,14 @@ function SolarOrbitControls({
   focusedBodyId: CelestialBodyId | null;
   focusRequestNonce: number;
   recenterRequestNonce: number;
+  warpExitNonce: number;
   focusTargetRef: MutableRefObject<FocusTargetState>;
   onCameraZoomChange: (distance: number) => void;
 }) {
   const { camera, invalidate, size } = useThree();
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const arrivalSettlingRef = useRef(false);
+  const appliedWarpExitNonceRef = useRef(0);
   const recenteringRef = useRef(false);
   const recenterCameraPosRef = useRef(false);
   const appliedRecenterNonceRef = useRef(0);
@@ -318,6 +373,28 @@ function SolarOrbitControls({
     }
   }, [focusedBodyId, focusRequestNonce, invalidate, isSoftwareGl]);
 
+  // Begin silky warp-exit deceleration settle when the arrival curtain lifts
+  useEffect(() => {
+    if (warpExitNonce === appliedWarpExitNonceRef.current) return;
+    appliedWarpExitNonceRef.current = warpExitNonce;
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    if (isSoftwareGl || prefersReducedMotion) {
+      computeOverviewCameraPos(size.width, size.height, camera.position);
+      controlsRef.current?.target.set(0, 0, 0);
+      controlsRef.current?.update();
+      arrivalSettlingRef.current = false;
+      invalidate();
+      return;
+    }
+
+    arrivalSettlingRef.current = true;
+    invalidate();
+  }, [camera, invalidate, isSoftwareGl, size.height, size.width, warpExitNonce]);
+
   // Trigger smooth solar-system recenter when user double-clicks empty space
   useEffect(() => {
     if (recenterRequestNonce === appliedRecenterNonceRef.current) return;
@@ -330,6 +407,7 @@ function SolarOrbitControls({
       ? camera.position.distanceTo(controls.target)
       : distToOrigin;
 
+    arrivalSettlingRef.current = false;
     approachingRef.current = false;
     trackedBodyIdRef.current = null;
     hasPrevTrackedPosRef.current = false;
@@ -348,6 +426,7 @@ function SolarOrbitControls({
     lastReportedDistRef.current = camera.position.distanceTo(controls.target);
 
     const onControlStart = () => {
+      arrivalSettlingRef.current = false;
       recenteringRef.current = false;
       recenterCameraPosRef.current = false;
       // Hand instant manual orbit/zoom control to the user while preserving orbital lock
@@ -359,7 +438,11 @@ function SolarOrbitControls({
         controls.target.setLength(155);
       }
       const dist = camera.position.distanceTo(controls.target);
-      if (approachingRef.current || recenteringRef.current) {
+      if (
+        arrivalSettlingRef.current ||
+        approachingRef.current ||
+        recenteringRef.current
+      ) {
         lastReportedDistRef.current = dist;
         return;
       }
@@ -390,6 +473,7 @@ function SolarOrbitControls({
 
     // 1. Dynamic Orbital Planet Focus & Tracking (Left Double-Click on Planet)
     if (focus.bodyId && focus.hasPosition) {
+      arrivalSettlingRef.current = false;
       const isNewRequest = focus.requestNonce !== appliedNonceRef.current;
       const bodyChanged = focus.bodyId !== trackedBodyIdRef.current;
 
@@ -526,7 +610,44 @@ function SolarOrbitControls({
       approachingRef.current = false;
     }
 
-    // 2. Smooth Recentering to Solar System Origin (Empty-Space Left Double-Click)
+    // 2. Smooth Warp-Exit Camera Deceleration into Solar System Overview
+    if (arrivalSettlingRef.current) {
+      computeOverviewCameraPos(size.width, size.height, _overviewCamPos);
+      camera.position.x = THREE.MathUtils.damp(
+        camera.position.x,
+        _overviewCamPos.x,
+        3.8,
+        dt,
+      );
+      camera.position.y = THREE.MathUtils.damp(
+        camera.position.y,
+        _overviewCamPos.y,
+        3.8,
+        dt,
+      );
+      camera.position.z = THREE.MathUtils.damp(
+        camera.position.z,
+        _overviewCamPos.z,
+        3.8,
+        dt,
+      );
+      controls.target.x = THREE.MathUtils.damp(controls.target.x, 0, 5.5, dt);
+      controls.target.y = THREE.MathUtils.damp(controls.target.y, 0, 5.5, dt);
+      controls.target.z = THREE.MathUtils.damp(controls.target.z, 0, 5.5, dt);
+      controls.update();
+
+      if (camera.position.distanceToSquared(_overviewCamPos) < 0.03) {
+        camera.position.copy(_overviewCamPos);
+        controls.target.set(0, 0, 0);
+        controls.update();
+        arrivalSettlingRef.current = false;
+      } else if (isSoftwareGl) {
+        invalidate();
+      }
+      return;
+    }
+
+    // 3. Smooth Recentering to Solar System Origin (Empty-Space Left Double-Click)
     if (!recenteringRef.current) return;
 
     controls.target.x = THREE.MathUtils.damp(controls.target.x, 0, 6.5, dt);
@@ -601,8 +722,10 @@ export function VisualScene({
   focusedBodyId,
   focusRequestNonce,
   recenterRequestNonce,
+  warpExitNonce,
   hoverAnchorRef,
   telemetryRef,
+  onSceneReady,
   onBodyHoverChange,
   onBodyLeftClick,
   onBodyLeftDoubleClick,
@@ -678,7 +801,11 @@ export function VisualScene({
           <color attach="background" args={['#05050A']} />
           <fogExp2 attach="fog" args={['#05050A', 0.00105]} />
 
-          <ResponsiveCamera />
+          <SceneReadyNotifier onReady={onSceneReady} />
+          <ResponsiveCamera
+            isSoftwareGl={isSoftwareGl}
+            hasWarpExited={warpExitNonce > 0}
+          />
           <StudioEnvironment />
           <StudioLighting theme={settings.theme} />
 
@@ -707,6 +834,7 @@ export function VisualScene({
             focusedBodyId={focusedBodyId}
             focusRequestNonce={focusRequestNonce}
             recenterRequestNonce={recenterRequestNonce}
+            warpExitNonce={warpExitNonce}
             focusTargetRef={focusTargetRef}
             onCameraZoomChange={onCameraZoomChange}
           />
