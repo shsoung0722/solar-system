@@ -17,16 +17,15 @@ interface CelestialHoverCardProps {
   pinnedBodyId: CelestialBodyId | null;
   anchorRef: MutableRefObject<HoverAnchorState>;
   uiHidden: boolean;
-  onCardPointerEnter: () => void;
-  onCardPointerLeave: () => void;
   onPinCard: (bodyId: CelestialBodyId) => void;
   onUnpinCard: () => void;
+  onCloseSideCard: () => void;
 }
 
 // Base card geometry at 1.0 scale (center-focus showcase size: 340 x 453, exact 3:4 ratio)
 const BASE_CARD_WIDTH = 340;
 const BASE_CARD_HEIGHT = Math.round((BASE_CARD_WIDTH * 4) / 3); // 453
-// Hover-following scale (~240 x 320px, zoom-invariant)
+// Side-following scale (~240 x 320px, zoom-invariant)
 const HOVER_SCALE = 240 / BASE_CARD_WIDTH;
 const CENTER_SCALE = 1;
 const VIEWPORT_PADDING = 16;
@@ -41,10 +40,9 @@ export function CelestialHoverCard({
   pinnedBodyId,
   anchorRef,
   uiHidden,
-  onCardPointerEnter,
-  onCardPointerLeave,
   onPinCard,
   onUnpinCard,
+  onCloseSideCard,
 }: CelestialHoverCardProps) {
   const effectiveBodyId = pinnedBodyId ?? activeBodyId;
   const isPinned = pinnedBodyId !== null;
@@ -91,17 +89,21 @@ export function CelestialHoverCard({
     return () => mq.removeEventListener('change', handleChange);
   }, []);
 
-  // ESC closes the center-focused card cleanly
+  // ESC cleanly closes either the center-focused card or an open side card
   useEffect(() => {
-    if (!isPinned) return;
+    if (!effectiveBodyId) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onUnpinCard();
+        if (isPinned) {
+          onUnpinCard();
+        } else {
+          onCloseSideCard();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isPinned, onUnpinCard]);
+  }, [effectiveBodyId, isPinned, onCloseSideCard, onUnpinCard]);
 
   // Global pointer tracking for smooth optical prism/sheen response even as cursor approaches
   useEffect(() => {
@@ -150,6 +152,7 @@ export function CelestialHoverCard({
     if (!renderedBodyId) return;
 
     let rafId = 0;
+    let lastTime = performance.now();
     const tiltConfig = getFinishTiltConfig('prism');
 
     const applyOpticalVars = (
@@ -194,7 +197,10 @@ export function CelestialHoverCard({
       }
     };
 
-    const tick = () => {
+    const tick = (now: number) => {
+      const dt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.08);
+      lastTime = now;
+
       const posEl = positionerRef.current;
       const shellEl = cardShellRef.current;
 
@@ -241,9 +247,9 @@ export function CelestialHoverCard({
           currentMotionRef.current.scale = targetScale;
           currentMotionRef.current.initialized = true;
         } else {
-          // Smooth responsive follow for orbiting planets; graceful glide-up when centered
-          const posAlpha = pinned ? 0.14 : 0.22;
-          const scaleAlpha = 0.15;
+          // Frame-rate-independent exponential damping for responsive orbit follow & center glide
+          const posAlpha = 1 - Math.exp(-(pinned ? 10.5 : 15) * dt);
+          const scaleAlpha = 1 - Math.exp(-11 * dt);
           currentMotionRef.current.x = lerp(
             currentMotionRef.current.x,
             targetX,
@@ -291,7 +297,7 @@ export function CelestialHoverCard({
 
         const cur = currentOpticalRef.current;
         const tgt = targetOpticalRef.current;
-        const optAlpha = engaged ? 0.14 : 0.1;
+        const optAlpha = 1 - Math.exp(-(engaged ? 9.5 : 7) * dt);
 
         const next: CardOpticalState = {
           normX: lerp(cur.normX, tgt.normX, optAlpha),
@@ -366,12 +372,10 @@ export function CelestialHoverCard({
         onPointerEnter={() => {
           isCardHoveredRef.current = true;
           setIsCardHovered(true);
-          onCardPointerEnter();
         }}
         onPointerLeave={() => {
           isCardHoveredRef.current = false;
           setIsCardHovered(false);
-          onCardPointerLeave();
         }}
         onClick={(e) => {
           e.stopPropagation();

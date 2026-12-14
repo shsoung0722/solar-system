@@ -64,11 +64,36 @@ export interface RegisteredCelestialBody {
   radius: number;
 }
 
+export interface FocusTargetState {
+  bodyId: CelestialBodyId | null;
+  requestNonce: number;
+  worldPos: THREE.Vector3;
+  radius: number;
+  hasPosition: boolean;
+}
+
 export type RegisterBodyFn = (
   id: CelestialBodyId,
   object: THREE.Object3D | null,
   radius: number,
 ) => void;
+
+/**
+ * Ideal close-up framing distances for right-double-click orbital focus zoom.
+ * Accounts for planetary radii and full ring extents (Saturn Cassini rings, Uranus vertical rings).
+ */
+export const CELESTIAL_FOCUS_DISTANCES: Record<CelestialBodyId, number> = {
+  sun: 10.5,
+  mercury: 2.15,
+  venus: 3.1,
+  earth: 4.5,
+  moon: 1.75,
+  mars: 3.0,
+  jupiter: 8.6,
+  saturn: 11.8,
+  uranus: 7.0,
+  neptune: 5.5,
+};
 
 export const CELESTIAL_BODIES: Record<CelestialBodyId, CelestialBodyInfo> = {
   sun: {

@@ -39,8 +39,15 @@ export default function App() {
   });
 
   const [uiHidden, setUiHidden] = useState(false);
+  const [hoveredBodyId, setHoveredBodyId] = useState<CelestialBodyId | null>(
+    null,
+  );
   const [activeBodyId, setActiveBodyId] = useState<CelestialBodyId | null>(null);
   const [pinnedBodyId, setPinnedBodyId] = useState<CelestialBodyId | null>(null);
+  const [focusedBodyId, setFocusedBodyId] = useState<CelestialBodyId | null>(
+    null,
+  );
+  const [focusRequestNonce, setFocusRequestNonce] = useState(0);
   const [latestRobotEvent, setLatestRobotEvent] =
     useState<RobotSignalEvent | null>(null);
 
@@ -59,11 +66,8 @@ export default function App() {
   });
 
   const eventIdRef = useRef(0);
-  const isCardHoveredRef = useRef(false);
-  const hoveredBodyRef = useRef<CelestialBodyId | null>(null);
   const pinnedBodyRef = useRef<CelestialBodyId | null>(null);
   pinnedBodyRef.current = pinnedBodyId;
-  const closeTimerRef = useRef<number | null>(null);
 
   const emitRobotEvent = useCallback(
     (
@@ -82,62 +86,57 @@ export default function App() {
     [],
   );
 
-  const clearCloseTimer = useCallback(() => {
-    if (closeTimerRef.current !== null) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-  }, []);
-
-  const scheduleClose = useCallback(() => {
-    clearCloseTimer();
-    closeTimerRef.current = window.setTimeout(() => {
-      closeTimerRef.current = null;
-      if (
-        !isCardHoveredRef.current &&
-        hoveredBodyRef.current === null &&
-        pinnedBodyRef.current === null
-      ) {
-        setActiveBodyId(null);
-      }
-    }, 240);
-  }, [clearCloseTimer]);
-
+  // Hover only triggers the subtle planet-colored 3D halo (no card popup)
   const handleBodyHoverChange = useCallback(
     (bodyId: CelestialBodyId | null) => {
-      hoveredBodyRef.current = bodyId;
-      if (pinnedBodyRef.current !== null) return;
+      setHoveredBodyId(bodyId);
+    },
+    [],
+  );
+
+  // Right single-click opens the zoom-invariant 3:4 prism card alongside the planet
+  const handleBodyRightClick = useCallback(
+    (bodyId: CelestialBodyId | null) => {
       if (bodyId) {
-        clearCloseTimer();
+        setPinnedBodyId(null);
         setActiveBodyId(bodyId);
         const info = CELESTIAL_BODIES[bodyId];
         emitRobotEvent(
           'hover_body',
-          `조종사님이 ${info.nameKo}(${info.nameEn}) 위에 커서를 올려 가까이 스캔하고 있음`,
+          `조종사님이 ${info.nameKo}(${info.nameEn})을 우클릭해 옆에 프리즘 정보 카드를 띄워 살펴보는 중`,
           'planet',
         );
-      } else if (!isCardHoveredRef.current) {
-        scheduleClose();
+      } else if (pinnedBodyRef.current === null) {
+        setActiveBodyId(null);
       }
     },
-    [clearCloseTimer, emitRobotEvent, scheduleClose],
+    [emitRobotEvent],
   );
 
-  const handleCardPointerEnter = useCallback(() => {
-    isCardHoveredRef.current = true;
-    clearCloseTimer();
-  }, [clearCloseTimer]);
+  // Right double-click focuses camera on the planet, zooms in, and tracks its orbit
+  const handleBodyRightDoubleClick = useCallback(
+    (bodyId: CelestialBodyId) => {
+      setFocusedBodyId(bodyId);
+      setFocusRequestNonce((prev) => prev + 1);
+      if (pinnedBodyRef.current === null) {
+        setActiveBodyId(null);
+      }
+      const info = CELESTIAL_BODIES[bodyId];
+      emitRobotEvent(
+        'zoom_change',
+        `조종사님이 ${info.nameKo}(${info.nameEn})을 우더블클릭해 행성 초점으로 가까이 줌인하며 공전을 따라가는 중`,
+        'planet',
+      );
+    },
+    [emitRobotEvent],
+  );
 
-  const handleCardPointerLeave = useCallback(() => {
-    isCardHoveredRef.current = false;
-    if (pinnedBodyRef.current === null && hoveredBodyRef.current === null) {
-      scheduleClose();
-    }
-  }, [scheduleClose]);
+  const handleClearPlanetFocus = useCallback(() => {
+    setFocusedBodyId(null);
+  }, []);
 
   const handlePinCard = useCallback(
     (bodyId: CelestialBodyId) => {
-      clearCloseTimer();
       setActiveBodyId(bodyId);
       setPinnedBodyId(bodyId);
       const info = CELESTIAL_BODIES[bodyId];
@@ -147,23 +146,24 @@ export default function App() {
         'card',
       );
     },
-    [clearCloseTimer, emitRobotEvent],
+    [emitRobotEvent],
   );
 
   const handleUnpinCard = useCallback(() => {
-    clearCloseTimer();
-    isCardHoveredRef.current = false;
     setPinnedBodyId(null);
     setActiveBodyId(null);
-  }, [clearCloseTimer]);
+  }, []);
 
-  const handleCanvasDragStart = useCallback(() => {
+  const handleCloseSideCard = useCallback(() => {
+    if (pinnedBodyRef.current === null) {
+      setActiveBodyId(null);
+    }
+  }, []);
+
+  const handleCanvasLeftDown = useCallback(() => {
     if (pinnedBodyRef.current !== null) return;
-    hoveredBodyRef.current = null;
-    isCardHoveredRef.current = false;
-    clearCloseTimer();
     setActiveBodyId(null);
-  }, [clearCloseTimer]);
+  }, []);
 
   const handleCameraZoomChange = useCallback(
     (distance: number) => {
@@ -185,10 +185,6 @@ export default function App() {
       'roam',
     );
   }, [emitRobotEvent]);
-
-  useEffect(() => {
-    return () => clearCloseTimer();
-  }, [clearCloseTimer]);
 
   const handleThemeChange = useCallback(
     (theme: ThemeId) => {
@@ -279,11 +275,17 @@ export default function App() {
       <VisualScene
         settings={settings}
         isSoftwareGl={isSoftwareGl}
+        hoveredBodyId={hoveredBodyId}
         activeBodyId={activeBodyId}
+        focusedBodyId={focusedBodyId}
+        focusRequestNonce={focusRequestNonce}
         hoverAnchorRef={hoverAnchorRef}
         telemetryRef={telemetryRef}
         onBodyHoverChange={handleBodyHoverChange}
-        onCanvasDragStart={handleCanvasDragStart}
+        onBodyRightClick={handleBodyRightClick}
+        onBodyRightDoubleClick={handleBodyRightDoubleClick}
+        onClearPlanetFocus={handleClearPlanetFocus}
+        onCanvasLeftDown={handleCanvasLeftDown}
         onCameraZoomChange={handleCameraZoomChange}
         onCameraRecenter={handleCameraRecenter}
       />
@@ -294,17 +296,16 @@ export default function App() {
         pinnedBodyId={pinnedBodyId}
         anchorRef={hoverAnchorRef}
         uiHidden={uiHidden}
-        onCardPointerEnter={handleCardPointerEnter}
-        onCardPointerLeave={handleCardPointerLeave}
         onPinCard={handlePinCard}
         onUnpinCard={handleUnpinCard}
+        onCloseSideCard={handleCloseSideCard}
       />
 
       {/* Free-Roaming Playful Retro Space Probe Companion (Live Gemini AI) */}
       <SpaceRobotCompanion
         settings={settings}
         uiHidden={uiHidden}
-        activeBodyId={activeBodyId}
+        activeBodyId={activeBodyId ?? focusedBodyId}
         pinnedBodyId={pinnedBodyId}
         hoverAnchorRef={hoverAnchorRef}
         telemetryRef={telemetryRef}
@@ -337,11 +338,11 @@ export default function App() {
         <span className="mx-2 text-slate-600" aria-hidden="true">
           ·
         </span>
-        <span>커서 위치 확대</span>
+        <span>우클릭 카드</span>
         <span className="mx-2 text-slate-600" aria-hidden="true">
           ·
         </span>
-        <span>행성 호버 정보</span>
+        <span>우더블클릭 행성 줌인</span>
         <span className="mx-2 text-slate-600" aria-hidden="true">
           ·
         </span>

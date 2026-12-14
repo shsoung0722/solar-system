@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   CelestialBodyId,
+  FocusTargetState,
   HoverAnchorState,
   RegisterBodyFn,
   RegisteredCelestialBody,
@@ -18,6 +19,7 @@ import {
   VENUS_ORBIT_CONFIG,
 } from '../simulation/orbitalMechanics';
 import { ThemeId } from '../types/scene';
+import { CelestialHoverHalo } from './CelestialHoverHalo';
 import { EarthGlobe } from './EarthGlobe';
 import { GasGiant } from './GasGiant';
 import { InnerPlanet } from './InnerPlanet';
@@ -30,13 +32,21 @@ interface SolarSystemProps {
   orbitSpeed: number;
   activeBodyId: CelestialBodyId | null;
   hoverAnchorRef: MutableRefObject<HoverAnchorState>;
+  focusTargetRef: MutableRefObject<FocusTargetState>;
   telemetryRef?: MutableRefObject<TelemetryRefState>;
   onBodyHoverChange: (bodyId: CelestialBodyId | null) => void;
-  onCanvasDragStart: () => void;
+  onBodyRightClick: (bodyId: CelestialBodyId | null) => void;
+  onBodyRightDoubleClick: (bodyId: CelestialBodyId) => void;
+  onCanvasLeftDown: () => void;
+  onCanvasRightDragPan: () => void;
 }
 
 const _worldPos = new THREE.Vector3();
 const _ndcPos = new THREE.Vector3();
+
+const RIGHT_DRAG_THRESHOLD_PX = 7;
+const RIGHT_DBLCLICK_WINDOW_MS = 440;
+const RIGHT_SINGLE_CLICK_DELAY_MS = 235;
 
 /**
  * Coordinates the blazing 3D Sun at (0,0,0) and 8 planets revolving smoothly
@@ -48,9 +58,13 @@ export function SolarSystem({
   orbitSpeed,
   activeBodyId,
   hoverAnchorRef,
+  focusTargetRef,
   telemetryRef,
   onBodyHoverChange,
-  onCanvasDragStart,
+  onBodyRightClick,
+  onBodyRightDoubleClick,
+  onCanvasLeftDown,
+  onCanvasRightDragPan,
 }: SolarSystemProps) {
   const { camera, gl, size } = useThree();
 
@@ -72,6 +86,28 @@ export function SolarSystem({
     overCanvas: false,
     dragging: false,
   });
+  const rightPressRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    exceededDrag: boolean;
+    downHitBodyId: CelestialBodyId | null;
+  }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    exceededDrag: false,
+    downHitBodyId: null,
+  });
+  const lastRightClickRef = useRef<{
+    bodyId: CelestialBodyId | null;
+    time: number;
+  }>({
+    bodyId: null,
+    time: 0,
+  });
+  const singleRightClickTimerRef = useRef<number | null>(null);
+
   const lastHoveredIdRef = useRef<CelestialBodyId | null>(null);
   const activeBodyIdRef = useRef<CelestialBodyId | null>(activeBodyId);
   activeBodyIdRef.current = activeBodyId;
@@ -84,14 +120,92 @@ export function SolarSystem({
     }
   }, []);
 
+  /**
+   * Projects registered celestial bodies into screen coordinates and returns the
+   * closest body under (clientX, clientY), pre-populating hoverAnchorRef if hit.
+   */
+  const hitTestBody = useCallback(
+    (clientX: number, clientY: number, populateAnchor: boolean) => {
+      const persp = camera as THREE.PerspectiveCamera;
+      const fovRad = THREE.MathUtils.degToRad(persp.fov || 44);
+      const rect = gl.domElement.getBoundingClientRect();
+      const projScale =
+        (rect.height || size.height) / (2 * Math.tan(fovRad * 0.5));
+
+      let bestHit: CelestialBodyId | null = null;
+      let bestHitDepth = Infinity;
+      let bestAnchorX = 0;
+      let bestAnchorY = 0;
+      let bestAnchorR = 16;
+
+      bodiesRef.current.forEach((entry) => {
+        entry.object.getWorldPosition(_worldPos);
+        const dist = camera.position.distanceTo(_worldPos);
+        _ndcPos.copy(_worldPos).project(camera);
+
+        if (_ndcPos.z <= -1 || _ndcPos.z >= 1) return;
+
+        const screenX = rect.left + (_ndcPos.x * 0.5 + 0.5) * rect.width;
+        const screenY = rect.top + (-_ndcPos.y * 0.5 + 0.5) * rect.height;
+        const screenRadius =
+          dist > 0.001 ? (entry.radius / dist) * projScale : 0;
+        const hitRadius = Math.max(screenRadius * 1.18, 16);
+
+        const dx = clientX - screenX;
+        const dy = clientY - screenY;
+        if (dx * dx + dy * dy <= hitRadius * hitRadius && dist < bestHitDepth) {
+          bestHitDepth = dist;
+          bestHit = entry.id;
+          bestAnchorX = screenX;
+          bestAnchorY = screenY;
+          bestAnchorR = screenRadius;
+        }
+      });
+
+      if (bestHit && populateAnchor) {
+        hoverAnchorRef.current.screenX = bestAnchorX;
+        hoverAnchorRef.current.screenY = bestAnchorY;
+        hoverAnchorRef.current.screenRadius = bestAnchorR;
+        hoverAnchorRef.current.visible = true;
+      }
+
+      return bestHit;
+    },
+    [camera, gl, hoverAnchorRef, size.height],
+  );
+
   useEffect(() => {
     const dom = gl.domElement;
+
+    const clearPendingSingleRightClick = () => {
+      if (singleRightClickTimerRef.current !== null) {
+        window.clearTimeout(singleRightClickTimerRef.current);
+        singleRightClickTimerRef.current = null;
+      }
+    };
+
+    const onContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
 
     const onPointerMove = (e: PointerEvent) => {
       pointerRef.current.x = e.clientX;
       pointerRef.current.y = e.clientY;
       pointerRef.current.overCanvas = true;
+
+      if (rightPressRef.current.active && !rightPressRef.current.exceededDrag) {
+        const dist = Math.hypot(
+          e.clientX - rightPressRef.current.startX,
+          e.clientY - rightPressRef.current.startY,
+        );
+        if (dist >= RIGHT_DRAG_THRESHOLD_PX) {
+          rightPressRef.current.exceededDrag = true;
+          clearPendingSingleRightClick();
+          onCanvasRightDragPan();
+        }
+      }
     };
+
     const onPointerLeave = () => {
       pointerRef.current.overCanvas = false;
       if (lastHoveredIdRef.current !== null) {
@@ -100,31 +214,151 @@ export function SolarSystem({
         onBodyHoverChange(null);
       }
     };
-    const onPointerDown = () => {
+
+    const onPointerDown = (e: PointerEvent) => {
+      pointerRef.current.x = e.clientX;
+      pointerRef.current.y = e.clientY;
       pointerRef.current.dragging = true;
-      if (lastHoveredIdRef.current !== null) {
-        lastHoveredIdRef.current = null;
-        dom.style.cursor = '';
+
+      if (e.button === 2) {
+        const downHit = hitTestBody(e.clientX, e.clientY, false);
+        rightPressRef.current = {
+          active: true,
+          startX: e.clientX,
+          startY: e.clientY,
+          exceededDrag: false,
+          downHitBodyId: downHit,
+        };
+        return;
       }
-      onCanvasDragStart();
-    };
-    const onPointerUp = () => {
-      pointerRef.current.dragging = false;
+
+      if (e.button === 0) {
+        clearPendingSingleRightClick();
+        if (lastHoveredIdRef.current !== null) {
+          lastHoveredIdRef.current = null;
+          dom.style.cursor = '';
+          onBodyHoverChange(null);
+        }
+        onCanvasLeftDown();
+      }
     };
 
+    const onPointerUp = (e: PointerEvent) => {
+      pointerRef.current.dragging = false;
+
+      if (e.button !== 2 || !rightPressRef.current.active) {
+        return;
+      }
+
+      const press = rightPressRef.current;
+      rightPressRef.current.active = false;
+
+      const movedDist = Math.hypot(
+        e.clientX - press.startX,
+        e.clientY - press.startY,
+      );
+      if (press.exceededDrag || movedDist >= RIGHT_DRAG_THRESHOLD_PX) {
+        if (!press.exceededDrag) {
+          clearPendingSingleRightClick();
+          onCanvasRightDragPan();
+        }
+        return;
+      }
+
+      // Clean right-click (not a pan drag): resolve celestial body under cursor
+      const upHit = hitTestBody(e.clientX, e.clientY, true);
+      const hitBodyId = upHit ?? press.downHitBodyId;
+
+      if (!hitBodyId) {
+        clearPendingSingleRightClick();
+        lastRightClickRef.current = { bodyId: null, time: 0 };
+        onBodyRightClick(null);
+        return;
+      }
+
+      // Populate live anchor coordinates even when falling back to press.downHitBodyId
+      if (!upHit) {
+        const entry = bodiesRef.current.get(hitBodyId);
+        if (entry) {
+          const persp = camera as THREE.PerspectiveCamera;
+          const fovRad = THREE.MathUtils.degToRad(persp.fov || 44);
+          const rect = dom.getBoundingClientRect();
+          const projScale =
+            (rect.height || size.height) / (2 * Math.tan(fovRad * 0.5));
+          entry.object.getWorldPosition(_worldPos);
+          const dist = camera.position.distanceTo(_worldPos);
+          _ndcPos.copy(_worldPos).project(camera);
+          if (_ndcPos.z > -1 && _ndcPos.z < 1) {
+            hoverAnchorRef.current.screenX =
+              rect.left + (_ndcPos.x * 0.5 + 0.5) * rect.width;
+            hoverAnchorRef.current.screenY =
+              rect.top + (-_ndcPos.y * 0.5 + 0.5) * rect.height;
+            hoverAnchorRef.current.screenRadius =
+              dist > 0.001 ? (entry.radius / dist) * projScale : 16;
+            hoverAnchorRef.current.visible = true;
+          }
+        }
+      }
+
+      const now = performance.now();
+      const prev = lastRightClickRef.current;
+
+      if (
+        prev.bodyId === hitBodyId &&
+        now - prev.time <= RIGHT_DBLCLICK_WINDOW_MS
+      ) {
+        // Right double-click -> zoom into planet & lock orbital tracking
+        clearPendingSingleRightClick();
+        lastRightClickRef.current = { bodyId: null, time: 0 };
+
+        const entry = bodiesRef.current.get(hitBodyId);
+        if (entry) {
+          focusTargetRef.current.bodyId = hitBodyId;
+          entry.object.getWorldPosition(focusTargetRef.current.worldPos);
+          focusTargetRef.current.radius = entry.radius;
+          focusTargetRef.current.hasPosition = true;
+        }
+        onBodyRightDoubleClick(hitBodyId);
+        return;
+      }
+
+      // First right-click -> wait briefly to disambiguate from a double right-click
+      lastRightClickRef.current = { bodyId: hitBodyId, time: now };
+      clearPendingSingleRightClick();
+      singleRightClickTimerRef.current = window.setTimeout(() => {
+        singleRightClickTimerRef.current = null;
+        onBodyRightClick(hitBodyId);
+      }, RIGHT_SINGLE_CLICK_DELAY_MS);
+    };
+
+    dom.addEventListener('contextmenu', onContextMenu);
     dom.addEventListener('pointermove', onPointerMove, { passive: true });
     dom.addEventListener('pointerleave', onPointerLeave);
     dom.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointerup', onPointerUp);
 
     return () => {
+      clearPendingSingleRightClick();
+      dom.removeEventListener('contextmenu', onContextMenu);
       dom.removeEventListener('pointermove', onPointerMove);
       dom.removeEventListener('pointerleave', onPointerLeave);
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
       dom.style.cursor = '';
     };
-  }, [gl, onBodyHoverChange, onCanvasDragStart]);
+  }, [
+    camera,
+    focusTargetRef,
+    gl,
+    hitTestBody,
+    hoverAnchorRef,
+    onBodyHoverChange,
+    onBodyRightClick,
+    onBodyRightDoubleClick,
+    onCanvasLeftDown,
+    onCanvasRightDragPan,
+    size.height,
+  ]);
 
   useFrame(() => {
     const persp = camera as THREE.PerspectiveCamera;
@@ -137,12 +371,14 @@ export function SolarSystem({
     let nearestBodyId: CelestialBodyId | null = null;
     let nearestBodyDist = Infinity;
     let activeAnchorUpdated = false;
+    let focusPosUpdated = false;
 
     const checkHover =
       pointerRef.current.overCanvas && !pointerRef.current.dragging;
     const px = pointerRef.current.x;
     const py = pointerRef.current.y;
     const currentActiveId = activeBodyIdRef.current;
+    const currentFocusId = focusTargetRef.current.bodyId;
 
     bodiesRef.current.forEach((entry) => {
       entry.object.getWorldPosition(_worldPos);
@@ -150,6 +386,13 @@ export function SolarSystem({
       if (dist < nearestBodyDist) {
         nearestBodyDist = dist;
         nearestBodyId = entry.id;
+      }
+
+      if (entry.id === currentFocusId) {
+        focusTargetRef.current.worldPos.copy(_worldPos);
+        focusTargetRef.current.radius = entry.radius;
+        focusTargetRef.current.hasPosition = true;
+        focusPosUpdated = true;
       }
 
       _ndcPos.copy(_worldPos).project(camera);
@@ -181,13 +424,6 @@ export function SolarSystem({
         if (dx * dx + dy * dy <= hitRadius * hitRadius && dist < bestHitDepth) {
           bestHitDepth = dist;
           bestHit = entry.id;
-          // Pre-populate anchor immediately so first frame of card open has exact coordinates
-          if (bestHit !== currentActiveId) {
-            hoverAnchorRef.current.screenX = screenX;
-            hoverAnchorRef.current.screenY = screenY;
-            hoverAnchorRef.current.screenRadius = screenRadius;
-            hoverAnchorRef.current.visible = true;
-          }
         }
       }
     });
@@ -200,6 +436,9 @@ export function SolarSystem({
     if (currentActiveId && !activeAnchorUpdated) {
       hoverAnchorRef.current.visible = false;
     }
+    if (currentFocusId && !focusPosUpdated) {
+      focusTargetRef.current.hasPosition = false;
+    }
 
     if (bestHit !== lastHoveredIdRef.current) {
       lastHoveredIdRef.current = bestHit;
@@ -210,6 +449,12 @@ export function SolarSystem({
 
   return (
     <group>
+      {/* Subtle reactive planet-colored 3D hover halo */}
+      <CelestialHoverHalo
+        hoveredBodyIdRef={lastHoveredIdRef}
+        bodiesRef={bodiesRef}
+      />
+
       {/* Blazing Central Star */}
       <SunStar
         theme={theme}
