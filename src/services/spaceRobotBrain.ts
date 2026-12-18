@@ -110,6 +110,9 @@ const conversationHistory: Content[] = [];
 let fallbackCounter = 0;
 
 function ensureFirebaseAppAndAppCheck() {
+  if (!FIREBASE_WEB_CONFIG.apiKey) {
+    throw new Error('VITE_FIREBASE_API_KEY is not configured');
+  }
   const app =
     getApps().length > 0 ? getApps()[0] : initializeApp(FIREBASE_WEB_CONFIG);
 
